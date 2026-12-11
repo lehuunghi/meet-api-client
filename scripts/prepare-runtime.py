@@ -27,13 +27,15 @@ replace("cloudflare.go", "\tres, e := a.client.Do(req)\n",
         "\tres, e := client.Do(req)\n")
 replace("setup.go", "func (a *app) setupUnlock(w http.ResponseWriter, r *http.Request) {\n",
         "func (a *app) setupUnlock(w http.ResponseWriter, r *http.Request) {\n"
-        "\tif a.centralSetupClosed(r) { problem(w, 403, \"Setup closed\"); return }\n")
+        "\tif a.centralSetupClosed(r) { problem(w, 403, \"Khởi tạo đã kết thúc\"); return }\n")
 replace("setup.go", "\t\tc, e := r.Cookie(\"meet_operator\")\n",
-        "\t\tif a.centralSetupClosed(r) { problem(w, 403, \"Setup closed\"); return }\n"
+        "\t\tif a.centralSetupClosed(r) { problem(w, 403, \"Khởi tạo đã kết thúc\"); return }\n"
         "\t\tc, e := r.Cookie(\"meet_operator\")\n")
 replace("setup.go", "\tsend(w, 200, map[string]any{\"ok\": true, \"retention_days\": in.Settings.Retention,",
         "\tif schools == 0 && os.Getenv(\"MEET_CENTRAL_URL\") != \"\" { _ = os.Remove(configPath(\"setup-token\")) }\n"
         "\tsend(w, 200, map[string]any{\"ok\": true, \"retention_days\": in.Settings.Retention,")
+replace("../web/src/school-english.json", '  "Mã cài đặt không đúng":',
+        '  "Khởi tạo đã kết thúc": "Setup is complete.",\n  "Mã cài đặt không đúng":')
 replace("cloud_recording.go",
         "\t\t\tbody, _ := json.Marshal(map[string]string{\"site\": cfg.CloudRecording.Site,",
         "\t\t\tprovider := a.meetRecorder(ctx, v.Meeting, cfg.CloudRecording, true)\n"
