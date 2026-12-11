@@ -116,6 +116,14 @@ if (( ${#packages[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${packages[@]}"
 fi
+if [[ ! -s $base/domain ]] || ! systemctl is-active --quiet meet-site.service; then
+  python3 - <<'PY' || die 'Cổng nội bộ 18080 đang được dịch vụ khác sử dụng.'
+import socket
+
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 18080))
+PY
+fi
 if [[ ! -x $redis ]]; then
   # On Ubuntu 24.04 redis-server invokes this same executable via a symlink.
   [[ -x /usr/bin/redis-check-rdb ]] || die 'Cần cài Redis trong aaPanel.'
@@ -136,7 +144,10 @@ work = pathlib.Path(sys.argv[1])
 with tarfile.open(work / "bundle.tar.gz", "r:gz") as bundle:
     bundle.extractall(work / "bundle", filter="data")
 PY
-[[ -f $tmp/bundle/meet && -f $tmp/bundle/web/index.html ]] || die 'Gói cài thiếu dịch vụ hoặc giao diện.'
+[[ -f $tmp/bundle/meet && -f $tmp/bundle/web/index.html && -s $tmp/bundle/release-version ]] ||
+  die 'Gói cài thiếu dịch vụ, giao diện hoặc mã bản phát hành.'
+version=$(<"$tmp/bundle/release-version")
+[[ $version =~ ^[a-f0-9]{40}$ ]] || die 'Mã bản phát hành không hợp lệ.'
 
 if ! id "$account" >/dev/null 2>&1; then
   useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin "$account"
@@ -148,9 +159,7 @@ install -d -m 0755 "$app" "$app/web" "$docroot/.well-known/acme-challenge"
 install -m 0755 "$tmp/bundle/meet" "$app/meet"
 cp -R "$tmp/bundle/web/." "$app/web/"
 chmod -R a+rX "$app/web"
-if [[ -s $tmp/bundle/release-version ]]; then
-  install -m 0600 "$tmp/bundle/release-version" "$base/release-version"
-fi
+install -m 0600 "$tmp/bundle/release-version" "$base/release-version"
 printf '%s\n' "$domain" >"$base/domain"
 printf '%s\n' "$api" >"$base/central-origin"
 printf '%s\n' "$vhost" >"$base/nginx-vhost"
@@ -416,7 +425,14 @@ chmod 0600 "$data/config/setup-token"
 systemctl daemon-reload
 systemctl enable --now meet-site-redis meet-site meet-site-sync.timer
 for _ in {1..35}; do
-  if curl --max-time 5 --fail --silent --resolve "$domain:443:127.0.0.1" "https://$domain/api/health" > /dev/null; then
+  if curl --max-time 5 --fail --silent --resolve "$domain:443:127.0.0.1" "https://$domain/api/health" >"$tmp/health.json" &&
+     python3 - "$tmp/health.json" "$version" <<'PY'
+import json, pathlib, sys
+
+health = json.loads(pathlib.Path(sys.argv[1]).read_text())
+sys.exit(not (health.get("status") == "ok" and health.get("commit") == sys.argv[2]))
+PY
+  then
     install_backup
     touch "$base/installed"
     printf '\nWebsite: https://%s\nKhởi tạo quản trị: https://%s/setup\nMã khởi tạo: %s\n' "$domain" "$domain" "$(<"$data/config/setup-token")"
