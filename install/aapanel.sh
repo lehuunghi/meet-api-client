@@ -17,7 +17,8 @@ origin_pattern='^https://[a-zA-Z0-9.-]+$'
 domain_pattern='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$'
 die() { printf '%s\n' "$*" >&2; exit 1; }
 if [[ ${1:-} == --help ]]; then
-  printf '%s\n' 'Cài website Meet trên aaPanel: sudo bash install.sh --domain ten-mien'
+  printf '%s\n' 'Cài website Meet trên aaPanel: sudo bash install.sh --domain ten-mien' \
+    'Làm mới công cụ cho VPS đã cài: sudo bash install.sh --refresh-tools'
   exit 0
 fi
 [[ $EUID = 0 ]] || die 'Chạy bộ cài với sudo.'
@@ -35,6 +36,10 @@ flock -n 9 || die 'Một lượt cài khác đang chạy.'
 
 case $# in
   0) read -r -p 'Tên miền website đã trỏ về VPS: ' domain </dev/tty ;;
+  1) [[ $1 == --refresh-tools && -f $base/installed && -s $base/domain && -s $base/central-origin ]] ||
+       die 'Dùng --domain ten-mien hoặc --refresh-tools cho VPS đã cài.'
+     [[ $(<"$base/central-origin") == "$api" ]] || die 'VPS sử dụng Meet API khác.'
+     domain=$(<"$base/domain") ;;
   2) [[ $1 == --domain ]] || die 'Dùng --domain ten-mien.'; domain=$2 ;;
   *) die 'Dùng --domain ten-mien.' ;;
 esac
@@ -44,7 +49,8 @@ vhost="$vhost_dir/meet-site-$domain.conf"
 vhost_marker="# Meet API Client: $domain"
 [[ ! -L $vhost ]] || die 'Cấu hình Nginx đích là liên kết tượng trưng.'
 [[ ! -e $base/domain || $(<"$base/domain") == "$domain" ]] || die 'VPS đã có website Meet với tên miền khác.'
-[[ ! -e $base/installed ]] || die 'Website đã được cài. Dùng chức năng cập nhật trong Meet API.'
+[[ ${1:-} == --refresh-tools || ! -e $base/installed ]] ||
+  die 'Website đã được cài. Dùng chức năng cập nhật trong Meet API.'
 getent ahosts "$domain" >/dev/null || die 'Tên miền chưa phân giải được DNS.'
 
 tmp=$(mktemp -d)
@@ -64,10 +70,11 @@ if [[ ! -e $vhost ]] && awk -v domain="$domain" '
   die 'Tên miền đã có cấu hình Nginx. Chọn tên miền chưa dùng hoặc chuyển cấu hình cũ sau khi đã sao lưu.'
 fi
 install_backup() {
-  cat >"$app/backup.py" <<'PY'
+  cat >"$tmp/backup.py" <<'PY'
 @BACKUP_PY@
 PY
-  chmod 0750 "$app/backup.py"
+  install -m 0750 "$tmp/backup.py" "$app/.backup.py.new"
+  mv -fT "$app/.backup.py.new" "$app/backup.py"
   bash <<'BACKUP_UNITS'
 @BACKUP_UNITS@
 BACKUP_UNITS
@@ -80,13 +87,16 @@ install_updates() {
   fi
   printf '%s' "$public_key" | openssl base64 -d -A >"$base/release.pub"
   printf '%s\n' "$update_origin" >"$base/release-origin"
-  cat >"$app/sync.py" <<'PY'
+  cat >"$tmp/sync.py" <<'PY'
 @SYNC_PY@
 PY
-  cat >"$app/upgrade.py" <<'PY'
+  cat >"$tmp/upgrade.py" <<'PY'
 @UPGRADE_PY@
 PY
-  chmod 0750 "$app/sync.py" "$app/upgrade.py"
+  for script in sync.py upgrade.py; do
+    install -m 0750 "$tmp/$script" "$app/.$script.new"
+    mv -fT "$app/.$script.new" "$app/$script"
+  done
   cat >/etc/systemd/system/meet-site-upgrade.service <<'UNIT'
 [Unit]
 Description=Install a signed update for Meet website
@@ -103,6 +113,14 @@ UNIT
   chmod 0644 /etc/systemd/system/meet-site-upgrade.service
   systemctl daemon-reload
 }
+
+if [[ ${1:-} == --refresh-tools ]]; then
+  install_updates
+  install_backup
+  systemctl start meet-site-sync.service
+  printf '%s\n' 'Đã làm mới đồng bộ và sao lưu. Chọn cập nhật phiên bản trong Meet API.'
+  exit 0
+fi
 
 redis=/usr/bin/redis-server
 packages=()
@@ -427,11 +445,6 @@ OnUnitActiveSec=60s
 WantedBy=timers.target
 UNIT
 
-if [[ ! -e $data/config/setup-token ]]; then
-  openssl rand -hex 32 >"$data/config/setup-token"
-fi
-chown "$account:$account" "$data/config/setup-token"
-chmod 0600 "$data/config/setup-token"
 systemctl daemon-reload
 systemctl enable --now meet-site-redis meet-site meet-site-sync.timer
 for _ in {1..35}; do
@@ -445,7 +458,8 @@ PY
   then
     install_backup
     touch "$base/installed"
-    printf '\nWebsite: https://%s\nKhởi tạo quản trị: https://%s/setup\nMã khởi tạo: %s\n' "$domain" "$domain" "$(<"$data/config/setup-token")"
+    printf '\nWebsite: https://%s\nKhởi tạo quản trị: https://%s/setup\n' "$domain" "$domain"
+    printf '%s\n' 'Dùng Mã website trong Meet API → Website → Chi tiết → Tạo mã website.'
     exit 0
   fi
   sleep 2

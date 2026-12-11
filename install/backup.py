@@ -57,7 +57,7 @@ def call(config, path, method="GET", payload=None, retry=False):
 
 
 def safe_member(member):
-    if member.name == "etc/meet-site/backup-identity.age" or member.issym() or member.islnk():
+    if member.name in ("etc/meet-site/backup-identity.age", "var/lib/meet-site/config/setup-token") or member.issym() or member.islnk():
         return None
     return member
 
@@ -114,7 +114,10 @@ def run(scheduled):
         requested = state.get("backupRequestedAt") or 0
         if scheduled:
             last = json.loads(STAMP.read_text()) if STAMP.is_file() else {}
-            if time.time() - last.get("started", 0) < 86400 and requested <= last.get("requested", 0):
+            policy = state.get("backup", {"automatic": True, "intervalHours": 24})
+            if requested <= last.get("requested", 0) and (
+                not policy["automatic"] or time.time() - last.get("started", 0) < policy["intervalHours"] * 3600
+            ):
                 return
         if not RECIPIENT.is_file() or not IDENTITY.is_file():
             raise RuntimeError("Backup encryption has not been initialized")

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,5 +39,39 @@ func TestMeetCentralRoutingAndSettings(t *testing.T) {
 	c, err := loadSettings()
 	if err != nil || c.Platform != "school" || len(c.SFU) != 1 || c.SFU[0].AppID != "school-sfu" {
 		t.Fatalf("invalid school settings: %v", err)
+	}
+}
+
+func TestMeetSetupCodeUsesSiteCredential(t *testing.T) {
+	code := strings.Repeat("b", 64)
+	credential := strings.Repeat("a", 64)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "central.json")
+	if err := os.WriteFile(path, []byte(`{"id":"site-id","domain":"school.edu.vn","sfus":[],"revision":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEET_CENTRAL_CONFIG", path)
+	t.Setenv("MEET_CENTRAL_TOKEN", credential)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/v1/config" || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer "+credential ||
+			req.Header.Get("X-Meet-Site") != "site-id" || req.Header.Get("User-Agent") != "Meet-API-Client/1.0" {
+			t.Error("missing Meet API site authentication")
+		}
+		var input map[string]string
+		if err := json.NewDecoder(req.Body).Decode(&input); err != nil || input["setupCode"] != code {
+			t.Error("incorrect website code payload")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"verified":true}`))
+	}))
+	defer server.Close()
+	t.Setenv("MEET_CENTRAL_URL", server.URL)
+	app := &app{client: server.Client()}
+	req := httptest.NewRequest("POST", "/api/setup/unlock", nil)
+	if valid, err := app.meetSetupCode(req, "site-id"); err != nil || valid {
+		t.Fatal("website ID was accepted as a code")
+	}
+	if valid, err := app.meetSetupCode(req, strings.ToUpper(code)); err != nil || !valid {
+		t.Fatalf("website code validation failed: %v", err)
 	}
 }

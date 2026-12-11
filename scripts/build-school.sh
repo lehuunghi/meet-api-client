@@ -21,7 +21,7 @@ mkdir -p "$work/release/web" "$output"
 )
 (
   cd "$api"
-  gofmt -w cloudflare.go setup.go cloud_recording.go meet_central.go meet_central_test.go
+  gofmt -w cloudflare.go setup.go cloud_recording.go main.go retention.go meet_*.go
   go test ./...
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
     -ldflags "-s -w -X main.buildCommit=$version -X main.buildVersion=meet-client-${version:0:12}" \

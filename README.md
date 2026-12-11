@@ -14,7 +14,7 @@ curl -fSL --proto '=https' --proto-redir '=https' https://github.com/lehuunghi/m
 
 Nếu Terminal đang chạy bằng tài khoản root, có thể bỏ `sudo`. Khi MySQL yêu cầu xác thực, nhập mật khẩu root MySQL từ aaPanel khi bộ cài hỏi. Mật khẩu root chỉ dùng để tạo database và không được lưu vào cấu hình website.
 
-4. Khi bộ cài báo thành công, mở `https://tên-miền/setup`, nhập mã khởi tạo từ Terminal rồi đặt tài khoản và mật khẩu quản trị.
+4. Trong **Meet API → Website → Chi tiết → Kết nối website**, dùng **Mã website** đã cấp hoặc bấm **Tạo mã website**. Mở `https://tên-miền/setup` và nhập mã, hoặc bấm **Mở trang khởi tạo** ngay bên cạnh mã. Sau đó tạo trường và mật khẩu quản trị. Mã có hiệu lực 24 giờ, dùng một lần và gắn với đúng website. ID website dùng để nhận diện khi kết nối.
 
 Bộ cài tải gói đã ký, dùng lại Nginx và MySQL/MariaDB của aaPanel, tạo cơ sở dữ liệu riêng và khởi động website qua systemd. Redis của website chỉ nghe trên socket riêng. Nếu chưa có sẵn chương trình Redis, bộ cài dùng gói `redis-tools` của Ubuntu, không tạo thêm dịch vụ Redis dùng cổng công khai. Máy ghi là tùy chọn cấu hình trên Meet API.
 
@@ -24,8 +24,9 @@ Tên miền đã có website sẽ được báo trùng. Bộ cài không ghi đ�
 
 - Xem trạng thái với `systemctl status meet-site` và nhật ký với `journalctl -u meet-site -n 80`.
 - Vhost của website nằm tại `/www/server/panel/vhost/nginx/meet-site-<tên-miền>.conf`. Nginx vẫn do aaPanel quản lý. Giao diện Website của aaPanel có thể không liệt kê vhost do bộ cài tạo.
-- Bộ cài bật sao lưu mã hóa từ VPS lên R2 thông qua Meet API. Lưu bản sao khóa `/etc/meet-site/backup-identity.age` ở nơi riêng. Bản sao R2 cần khóa này để giải mã.
-- Trong Meet API, khai báo commit 40 ký tự và URL `install.sh` **của bản phát hành cụ thể**, ví dụ URL dạng `.../releases/download/v0.1.0/install.sh`. Sau đó chọn **Cập nhật phiên bản mới nhất** ở website cần nâng cấp. Client kiểm tra chữ ký, sao lưu SQL và đợi kết thúc buổi Live. Các bản cài thuộc nguồn phát hành cũ tiếp tục dùng khóa và nguồn phát hành đã lưu trên VPS của chúng.
+- Trong Meet API, cấu hình **Cloudflare SFU**, **Máy ghi và R2 video** và **Sao lưu R2** ở chi tiết website. Vì dữ liệu MySQL nằm trên VPS, dịch vụ sao lưu của VPS đóng gói, mã hóa và gửi dữ liệu lên R2 theo lịch của Meet API. Lưu bản sao khóa `/etc/meet-site/backup-identity.age` riêng để giải mã.
+- Trong Meet API, khai báo commit 40 ký tự và URL `install.sh` **của bản phát hành cụ thể**. Sau đó chọn **Cập nhật phiên bản mới nhất** ở website cần nâng cấp. Client xác minh chữ ký, sao lưu SQL và đợi kết thúc buổi Live.
+- Khi chuyển VPS đã cài bằng v0.1.x sang quản trị tập trung, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` trước khi yêu cầu cập nhật lõi. Bước này cập nhật công cụ đồng bộ và sao lưu, dùng lại khóa phát hành và khóa giải mã dữ liệu đã có.
 - Nếu cài bị ngắt trước khi hoàn tất, sửa lỗi được báo và chạy lại cùng lệnh cho cùng tên miền.
 
 ## Phát hành
