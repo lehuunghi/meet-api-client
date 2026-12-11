@@ -104,25 +104,19 @@ UNIT
   systemctl daemon-reload
 }
 
-redis=
-for candidate in /www/server/redis/src/redis-server /www/server/redis/bin/redis-server /usr/bin/redis-server; do
-  if [[ -x $candidate ]]; then
-    redis=$candidate
-    break
-  fi
-done
+redis=/usr/bin/redis-server
 packages=()
 for pair in curl:curl certbot:certbot openssl:openssl python3:python3 age:age; do
   command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
 done
 [[ -s /etc/ssl/certs/ca-certificates.crt ]] || packages+=(ca-certificates)
-[[ -n $redis ]] || packages+=(redis-tools)
+[[ -x $redis || -x /usr/bin/redis-check-rdb ]] || packages+=(redis-tools)
 export DEBIAN_FRONTEND=noninteractive
 if (( ${#packages[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${packages[@]}"
 fi
-if [[ -z $redis ]]; then
+if [[ ! -x $redis ]]; then
   # On Ubuntu 24.04 redis-server invokes this same executable via a symlink.
   [[ -x /usr/bin/redis-check-rdb ]] || die 'Cần cài Redis trong aaPanel.'
   install -d -m 0755 "$app/bin"

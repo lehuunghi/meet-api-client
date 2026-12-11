@@ -3,12 +3,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Phiên bản cần phát hành, ví dụ v0.1.0"
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -19,43 +13,3 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash test/package.sh
-
-  release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: check
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/setup-go@v6
-        with:
-          go-version: '1.26.12'
-          cache: false
-      - name: Dựng lõi và giao diện
-        run: |
-          source=$(mktemp -d)
-          git -C "$source" init -q
-          git -C "$source" fetch --depth=1 https://github.com/lehuunghi/meet-server.git "$(cat runtime/upstream-commit)"
-          bash scripts/build-school.sh "$source"
-      - name: Ký gói và đăng bản phát hành
-        env:
-          TAG: ${{ inputs.tag }}
-          SIGNING_KEY: ${{ secrets.MEET_CLIENT_RELEASE_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test -n "$SIGNING_KEY"
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$SIGNING_KEY" >"$key"
-          unset SIGNING_KEY
-          updates='https://github.com/lehuunghi/meet-api-client/releases/download'
-          bash scripts/package-release.sh dist https://meet.a.org.vn "$updates/$TAG" "$key" "$updates"
-          bash -n dist/install.sh
-          gh release create "$TAG" dist/install.sh dist/meet-school-linux-amd64.tar.gz dist/meet-school-linux-amd64.tar.gz.sig \
-            --target "$GITHUB_SHA" --title "Meet API Client $TAG" --generate-notes

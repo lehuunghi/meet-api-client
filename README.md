@@ -30,6 +30,18 @@ Tên miền đã có website sẽ được báo trùng. Bộ cài không ghi đ�
 
 ## Phát hành
 
-Workflow **Meet API Client** chạy kiểm tra bộ cài khi push. Để phát hành, dùng **Run workflow** trên `main` và nhập tag dạng `v0.1.0`. GitHub Actions dựng lõi theo commit ghim trong `runtime/upstream-commit` từ [Meet Server](https://github.com/lehuunghi/meet-server), đóng gói tài nguyên web và ký bằng bí mật `MEET_CLIENT_RELEASE_KEY`. Giữ cùng khóa ký qua các bản phát hành để VPS đã cài tiếp tục xác minh được bản cập nhật.
+Workflow **Meet API Client** kiểm tra bộ cài khi push. Dựng bản phát hành trên máy có quyền đọc kho riêng [Meet Server](https://github.com/lehuunghi/meet-server). Mã nguồn lõi được ghim theo `runtime/upstream-commit`. Máy dựng dùng Linux, Node.js 24, Go theo `go.mod`, Python 3, OpenSSL và GitHub CLI.
+
+```bash
+tag=v0.1.0
+updates=https://github.com/lehuunghi/meet-api-client/releases/download
+bash scripts/build-school.sh /duong-dan/meet-server
+bash scripts/package-release.sh dist https://meet.a.org.vn "$updates/$tag" /duong-dan/khoa-ky.pem "$updates"
+bash -n dist/install.sh
+gh release create "$tag" dist/install.sh dist/meet-school-linux-amd64.tar.gz dist/meet-school-linux-amd64.tar.gz.sig \
+  --target "$(git rev-parse HEAD)" --generate-notes
+```
+
+Giữ cùng một khóa ký qua các bản phát hành để VPS đã cài tiếp tục xác minh được bản cập nhật.
 
 Kiểm tra gói cài trên Ubuntu bằng `bash test/package.sh`.
