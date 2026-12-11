@@ -121,6 +121,7 @@ if [[ ! -s $base/domain ]] || ! systemctl is-active --quiet meet-site.service; t
 import socket
 
 with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", 18080))
 PY
 fi
