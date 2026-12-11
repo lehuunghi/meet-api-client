@@ -24,6 +24,11 @@
   line-height: 1.55;
 }
 
+.school-shell[data-school-theme] {
+  --school-panel-radius: var(--meet-ui-radius);
+  --school-control-radius: var(--meet-ui-radius);
+}
+
 .school-shell[data-school-theme="classroom"] {
   --meet-ui-ground: #f0f7f9;
   --meet-ui-line: #d5e6eb;
@@ -55,6 +60,12 @@
 .school-login.school-sign-in[data-school-theme] form,
 .setup-page :is(.section, .error, .banner) {
   border-radius: var(--meet-ui-radius);
+}
+.school-shell[data-school-theme] :is(.school-class-group, .school-session-row, .school-schedule-summary,
+  .school-class-shortcut, .school-learner-today),
+.school-shell[data-school-theme] .school-subject-row.classroom-card:not(.school-class-group *),
+.school-shell[data-school-theme] > aside > nav > button {
+  border-radius: var(--meet-ui-radius) !important;
 }
 .school-shell[data-school-theme] .section {
   background: var(--meet-ui-paper);
