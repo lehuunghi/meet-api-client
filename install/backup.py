@@ -57,7 +57,7 @@ def call(config, path, method="GET", payload=None, retry=False):
 
 
 def safe_member(member):
-    if member.name in ("etc/meet-site/backup-identity.age", "var/lib/meet-site/config/setup-token") or member.issym() or member.islnk():
+    if member.name in ("var/lib/meet-site/config/setup-token", "var/lib/meet-site/config/maintenance") or not (member.isfile() or member.isdir()):
         return None
     return member
 
@@ -71,15 +71,7 @@ def make_archive(work):
     archive = work / "website.tar.gz"
     with tarfile.open(archive, "w:gz") as output:
         output.add(sql, arcname="database/meet_site.sql")
-        for path in (BASE, DATA / "config", APP,
-                     Path((BASE / "nginx-vhost").read_text().strip()),
-                     Path("/etc/systemd/system/meet-site.service"),
-                     Path("/etc/systemd/system/meet-site-redis.service"),
-                     Path("/etc/systemd/system/meet-site-sync.service"),
-                     Path("/etc/systemd/system/meet-site-sync.timer"),
-                     Path("/etc/systemd/system/meet-site-upgrade.service"),
-                     Path("/etc/systemd/system/meet-site-backup.service"),
-                     Path("/etc/systemd/system/meet-site-backup.timer")):
+        for path in (BASE / "central-id", BASE / "domain", DATA / "config"):
             if path.exists():
                 output.add(path, arcname=str(path).lstrip("/"), filter=safe_member)
     encrypted = work / "website.tar.gz.age"

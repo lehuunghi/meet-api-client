@@ -1,0 +1,157 @@
+/* Shared visual rhythm for all school layouts, without changing their structure. */
+.school-shell,
+.school-login.school-sign-in,
+.setup-page,
+.room {
+  --meet-ui-radius: 4px;
+  --meet-ui-gutter: clamp(16px, 3vw, 36px);
+  --meet-ui-line: #dce4ef;
+  --meet-ui-paper: #fff;
+  --meet-ui-ground: #f3f6fa;
+  --meet-ui-ink: #142137;
+  --meet-ui-muted: #4b5b73;
+  --meet-ui-focus: #2563c6;
+}
+
+.school-shell {
+  --school-canvas: var(--meet-ui-ground);
+  --school-border: var(--meet-ui-line);
+  --school-title: var(--meet-ui-ink);
+  --school-panel-radius: var(--meet-ui-radius);
+  --school-control-radius: var(--meet-ui-radius);
+  color: var(--meet-ui-ink);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.school-shell[data-school-theme="classroom"] {
+  --meet-ui-ground: #f0f7f9;
+  --meet-ui-line: #d5e6eb;
+}
+
+.school-shell[data-school-theme] > main { background: var(--meet-ui-ground); }
+.school-shell[data-school-theme] > main > header {
+  gap: 12px;
+  padding-inline: var(--meet-ui-gutter);
+  border-color: var(--meet-ui-line);
+}
+.school-shell[data-school-theme] .content {
+  width: 100%;
+  max-width: 1440px;
+  padding-inline: var(--meet-ui-gutter);
+}
+.school-shell[data-school-theme] .heading {
+  gap: 12px 20px;
+  margin-block: 4px 20px;
+}
+.school-shell .heading h1 {
+  margin-block: 0 4px;
+  font-size: clamp(23px, 2.45vw, 34px);
+  letter-spacing: -.035em;
+  line-height: 1.18;
+}
+.school-shell .heading p { color: var(--meet-ui-muted); }
+.school-shell[data-school-theme] :is(.section, .classroom-card, .school-overview-stats article, .school-account-popover),
+.school-login.school-sign-in[data-school-theme] form,
+.setup-page :is(.section, .error, .banner) {
+  border-radius: var(--meet-ui-radius);
+}
+.school-shell[data-school-theme] .section {
+  background: var(--meet-ui-paper);
+  border-color: var(--meet-ui-line);
+  padding: clamp(16px, 2vw, 24px);
+  margin-block: 16px;
+}
+.school-shell .section > :is(h2, h3),
+.setup-page .section > :is(h2, h3) {
+  margin-block: 0 8px;
+  line-height: 1.3;
+}
+.school-shell[data-school-theme] .school-today {
+  border-inline-start: 3px solid var(--school-accent, #1451b5);
+}
+.school-shell[data-school-theme] :is(.section, .school-account-popover, .classroom-card) :is(p, label, strong) {
+  overflow-wrap: anywhere;
+}
+.school-shell[data-school-theme] :is(.school-actions, .class-shortcut-link, .classroom-card footer, .school-settings-tabs) {
+  gap: 8px;
+}
+.school-shell :is(.section, .classroom-card) > form {
+  margin-block: 12px;
+}
+.school-shell :is(.section, .classroom-card) > form > :is(button, .actions),
+.setup-page .setup-save {
+  margin-block-start: 12px;
+}
+.school-shell :is(button, input, select, textarea):not([type=checkbox], [type=radio]),
+.school-login.school-sign-in form :is(button, input),
+.setup-page :is(button, input) {
+  border-radius: var(--meet-ui-radius);
+}
+.school-shell :is(button, a, input, select, textarea):focus-visible,
+.setup-page :is(button, a, input):focus-visible {
+  outline: 2px solid var(--meet-ui-focus);
+  outline-offset: 2px;
+}
+.school-shell :is(.section, .classroom-card) :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+.school-shell .classroom-card-grid { gap: 16px; }
+.school-shell .classroom-card-cover h3 { line-height: 1.3; }
+.school-shell .classroom-card footer { flex-wrap: wrap; }
+
+.login.school-login.school-sign-in {
+  background: radial-gradient(ellipse at 76% 15%, #e2effb, transparent 55%), var(--meet-ui-ground);
+  color: var(--meet-ui-ink);
+}
+.school-login.school-sign-in[data-school-theme] form {
+  border-color: var(--meet-ui-line);
+  border-block-start-color: var(--auth-accent);
+  box-shadow: 0 14px 34px #12284b12;
+}
+.school-sign-in .school-auth-heading h1 { letter-spacing: -.025em; }
+.school-sign-in .school-auth-heading p { color: var(--meet-ui-muted); }
+.setup-page {
+  background: var(--meet-ui-ground);
+  color: var(--meet-ui-ink);
+}
+.setup-page .setup-content {
+  max-inline-size: 780px;
+  padding-inline: var(--meet-ui-gutter);
+}
+.setup-page .setup-grid { gap: 14px; }
+.room > .room-tools,
+.room > .video-grid article,
+.room .prejoin,
+.room .meeting-menu {
+  border-radius: var(--meet-ui-radius);
+}
+.room .room-status-line { gap: 8px; }
+
+@media (max-width: 700px) {
+  .school-shell[data-school-theme] .content,
+  .school-shell[data-school-theme] > main > header {
+    padding-inline: 16px;
+  }
+  .school-shell[data-school-theme] .section { margin-block: 12px; }
+  .school-shell[data-school-theme] :is(.school-actions, .school-settings-tabs) { gap: 8px; }
+  .school-shell :is(.section, .classroom-card) :is(input:not([type=checkbox], [type=radio]), select, textarea),
+  .school-sign-in form input:not([type=hidden]),
+  .setup-page input { font-size: 16px; }
+  .setup-page .setup-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .school-shell :is(button, .classroom-card),
+  .setup-page button,
+  .school-sign-in button {
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .school-shell :is(button, .classroom-card), .setup-page button, .school-sign-in button {
+    transition: none;
+  }
+}

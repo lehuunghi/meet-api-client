@@ -73,8 +73,13 @@ install_backup() {
   cat >"$tmp/backup.py" <<'PY'
 @BACKUP_PY@
 PY
-  install -m 0750 "$tmp/backup.py" "$app/.backup.py.new"
-  mv -fT "$app/.backup.py.new" "$app/backup.py"
+  cat >"$tmp/restore.py" <<'PY'
+@RESTORE_PY@
+PY
+  for script in backup.py restore.py; do
+    install -m 0750 "$tmp/$script" "$app/.$script.new"
+    mv -fT "$app/.$script.new" "$app/$script"
+  done
   bash <<'BACKUP_UNITS'
 @BACKUP_UNITS@
 BACKUP_UNITS

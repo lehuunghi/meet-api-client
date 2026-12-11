@@ -26,8 +26,19 @@ Tên miền đã có website sẽ được báo trùng. Bộ cài không ghi đ�
 - Vhost của website nằm tại `/www/server/panel/vhost/nginx/meet-site-<tên-miền>.conf`. Nginx vẫn do aaPanel quản lý. Giao diện Website của aaPanel có thể không liệt kê vhost do bộ cài tạo.
 - Trong Meet API, cấu hình **Cloudflare SFU**, **Máy ghi và R2 video** và **Sao lưu R2** ở chi tiết website. Vì dữ liệu MySQL nằm trên VPS, dịch vụ sao lưu của VPS đóng gói, mã hóa và gửi dữ liệu lên R2 theo lịch của Meet API. Lưu bản sao khóa `/etc/meet-site/backup-identity.age` riêng để giải mã.
 - Trong Meet API, khai báo commit 40 ký tự và URL `install.sh` **của bản phát hành cụ thể**. Sau đó chọn **Cập nhật phiên bản mới nhất** ở website cần nâng cấp. Client xác minh chữ ký, sao lưu SQL và đợi kết thúc buổi Live.
-- Khi chuyển VPS đã cài bằng v0.1.x hoặc v0.2.0 sang v0.2.1, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` trước khi yêu cầu cập nhật lõi. Bước này cập nhật công cụ đồng bộ, sao lưu và kiểm tra giao diện sau nâng cấp, dùng lại khóa phát hành và khóa giải mã dữ liệu đã có.
+- Với VPS đã cài bản cũ, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` để nhận công cụ phục hồi. Khóa giải mã hiện có vẫn dùng được.
 - Nếu cài bị ngắt trước khi hoàn tất, sửa lỗi được báo và chạy lại cùng lệnh cho cùng tên miền.
+
+## Phục hồi và đổi tên miền
+
+1. Trong **Meet API → Website → Chi tiết → Sao lưu R2**, tạo bản sao cấu hình và yêu cầu bản sao VPS. Tải tệp VPS khi có ngày sao lưu mới. Giữ tệp `backup-identity.age` riêng với bản sao mã hóa. Video nằm trong kho R2 video đã cấp cho website.
+2. Khi phục hồi cấu hình Meet API, kết thúc Live, tạm dừng website, rồi chọn **Phục hồi cấu hình** cạnh bản sao JSON. Nếu chuyển sang Worker mới, giữ cùng `SITE_CONFIG_KEY` và nhập tệp JSON đã tải xuống. Đăng ký lại VPS khi chuyển sang máy mới. Máy ghi trung tâm có thể cấp lại trong **Cài đặt**.
+3. Khi đổi tên miền, sao lưu trước, thu hồi kết nối VPS cũ trong Meet API và chọn **Đổi tên miền**. Cấu hình DNS của tên miền mới, cài website bằng bộ cài hiện hành và dùng mã website nếu cần khởi tạo. ID website và các bản sao R2 hiện có đi theo tên miền mới.
+4. Đặt tệp sao lưu và khóa giải mã trên VPS đích với quyền đọc dành riêng cho quản trị. Kết thúc các buổi Live rồi chạy lệnh sau. Lệnh thay dữ liệu MySQL và cấu hình của website đích, giữ chứng chỉ và kết nối Meet API hiện tại. Công cụ xác minh ID website trước khi ghi và khôi phục dữ liệu cũ nếu quá trình phục hồi lỗi.
+
+```bash
+sudo python3 /opt/meet-site/restore.py ./website.tar.gz.age --key ./backup-identity.age --confirm-domain truong-moi.example.org
+```
 
 ## Phát hành
 

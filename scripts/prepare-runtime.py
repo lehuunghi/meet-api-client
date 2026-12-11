@@ -21,6 +21,9 @@ shutil.copyfile(root / "runtime/meet_central_test.go", api / "meet_central_test.
 shutil.copyfile(root / "runtime/meet_setup.go", api / "meet_setup.go")
 shutil.copyfile(root / "runtime/meet_recording_policy.go", api / "meet_recording_policy.go")
 shutil.copyfile(root / "runtime/meet-setup.tsx", api / "../web/src/setup.tsx")
+shutil.copyfile(root / "runtime/meet-school-theme.css", api / "../web/src/meet-school-theme.css")
+replace("../web/src/main.tsx", 'import "./academy-class-space.css";\n',
+        'import "./academy-class-space.css";\nimport "./meet-school-theme.css";\n')
 replace("../web/src/main.tsx", '''              {!managed && (
                 <section className="section">
                   <h2>Cấu hình hệ thống dùng chung</h2>
