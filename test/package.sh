@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+for script in install/*.sh scripts/*.sh; do bash -n "$script"; done
+python3 -m py_compile install/*.py scripts/prepare-runtime.py
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/key.pem" 2>/dev/null
+openssl pkey -in "$work/key.pem" -pubout >"$work/key.pub"
+bundle=meet-school-linux-amd64.tar.gz
+mkdir -p "$work/site/web"
+printf 'binary\n' >"$work/site/meet"
+printf '<!doctype html>\n' >"$work/site/web/index.html"
+tar -czf "$work/$bundle" -C "$work/site" meet web
+updates='https://github.com/lehuunghi/meet-api-client/releases/download'
+bash scripts/package-release.sh "$work" https://meet.a.org.vn "$updates/v0.1.0" "$work/key.pem" "$updates"
+bash -n "$work/install.sh"
+bash "$work/install.sh" --help | grep -- --domain
+grep -Fx "update_origin='$updates'" "$work/install.sh"
+grep -Fx "releases='$updates/v0.1.0'" "$work/install.sh"
+if grep -Eq '^@(SYNC_PY|BACKUP_PY|BACKUP_UNITS|UPGRADE_PY)@$' "$work/install.sh"; then
+  exit 1
+fi
+openssl dgst -sha256 -verify "$work/key.pub" -signature "$work/$bundle.sig" "$work/$bundle"
+printf 'tampered\n' >>"$work/$bundle"
+if openssl dgst -sha256 -verify "$work/key.pub" -signature "$work/$bundle.sig" "$work/$bundle" 2>/dev/null; then
+  exit 1
+fi
