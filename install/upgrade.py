@@ -75,13 +75,16 @@ def extract_release(work, update):
 
 
 def healthy(version):
+    domain = (BASE / "domain").read_text().strip()
     for _ in range(20):
         try:
             with opener.open("http://127.0.0.1:18080/api/health", timeout=3) as response:
                 result = json.loads(response.read(2048))
             if result.get("status") == "ok" and result.get("commit") == version:
+                run("curl", "-fsS", "--max-time", "5", "--resolve", f"{domain}:443:127.0.0.1",
+                    "-o", "/dev/null", f"https://{domain}/setup", timeout=7)
                 return True
-        except OSError:
+        except (OSError, ValueError, subprocess.SubprocessError):
             pass
         time.sleep(2)
     return False
@@ -90,6 +93,7 @@ def healthy(version):
 def upgrade(release, work, version):
     if MARKER.exists() or not check_idle():
         return "busy"
+    run("chmod", "-R", "a+rX", str(release / "web"))
     MARKER.touch(mode=0o600, exist_ok=False)
     owner = (DATA / "config").stat()
     os.chown(MARKER, owner.st_uid, owner.st_gid)

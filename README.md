@@ -26,7 +26,7 @@ Tên miền đã có website sẽ được báo trùng. Bộ cài không ghi đ�
 - Vhost của website nằm tại `/www/server/panel/vhost/nginx/meet-site-<tên-miền>.conf`. Nginx vẫn do aaPanel quản lý. Giao diện Website của aaPanel có thể không liệt kê vhost do bộ cài tạo.
 - Trong Meet API, cấu hình **Cloudflare SFU**, **Máy ghi và R2 video** và **Sao lưu R2** ở chi tiết website. Vì dữ liệu MySQL nằm trên VPS, dịch vụ sao lưu của VPS đóng gói, mã hóa và gửi dữ liệu lên R2 theo lịch của Meet API. Lưu bản sao khóa `/etc/meet-site/backup-identity.age` riêng để giải mã.
 - Trong Meet API, khai báo commit 40 ký tự và URL `install.sh` **của bản phát hành cụ thể**. Sau đó chọn **Cập nhật phiên bản mới nhất** ở website cần nâng cấp. Client xác minh chữ ký, sao lưu SQL và đợi kết thúc buổi Live.
-- Khi chuyển VPS đã cài bằng v0.1.x sang quản trị tập trung, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` trước khi yêu cầu cập nhật lõi. Bước này cập nhật công cụ đồng bộ và sao lưu, dùng lại khóa phát hành và khóa giải mã dữ liệu đã có.
+- Khi chuyển VPS đã cài bằng v0.1.x hoặc v0.2.0 sang v0.2.1, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` trước khi yêu cầu cập nhật lõi. Bước này cập nhật công cụ đồng bộ, sao lưu và kiểm tra giao diện sau nâng cấp, dùng lại khóa phát hành và khóa giải mã dữ liệu đã có.
 - Nếu cài bị ngắt trước khi hoàn tất, sửa lỗi được báo và chạy lại cùng lệnh cho cùng tên miền.
 
 ## Phát hành
