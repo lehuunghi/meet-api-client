@@ -31,6 +31,9 @@ func TestMeetCentralRoutingAndSettings(t *testing.T) {
 	if request.Header.Get("X-Meet-Site") != "abcdef" || request.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
 		t.Fatal("site credentials were not sent to the configured Worker")
 	}
+	if request.Header.Get("User-Agent") != "Meet-API-Client/1.0" {
+		t.Fatal("site client did not identify itself to the configured Worker")
+	}
 	c, err := loadSettings()
 	if err != nil || c.Platform != "school" || len(c.SFU) != 1 || c.SFU[0].AppID != "school-sfu" {
 		t.Fatalf("invalid school settings: %v", err)

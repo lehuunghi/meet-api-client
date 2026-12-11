@@ -376,7 +376,7 @@ credential = (base / "central-token").read_text().strip()
 request = urllib.request.Request(
     api + "/v1/enroll",
     data=json.dumps({"domain": domain, "credential": credential}).encode(),
-    headers={"Content-Type": "application/json"},
+    headers={"Content-Type": "application/json", "User-Agent": "Meet-API-Client/1.0"},
 )
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -387,6 +387,15 @@ try:
     with urllib.request.build_opener(NoRedirect).open(request, timeout=25) as response:
         site = json.loads(response.read(8192))
 except HTTPError as error:
+    body = error.read(1024).strip()
+    if error.code == 403 and body == b"error code: 1010":
+        raise SystemExit("Cloudflare Browser Integrity Check từ chối bộ cài (HTTP 403, lỗi 1010).") from None
+    if error.code == 403 and body.startswith(b"{"):
+        try:
+            if json.loads(body).get("error") == "Tên miền đã hết hạn sử dụng Meet.":
+                raise SystemExit("Tên miền đã hết hạn sử dụng Meet. Kiểm tra Ngày hết hạn trong Meet API.") from None
+        except (ValueError, AttributeError):
+            pass
     raise SystemExit(f"Đăng ký Meet API thất bại (HTTP {error.code}). Kiểm tra domain đã được cấp và DNS đúng.")
 if site.get("domain") != domain or not re.fullmatch("[a-f0-9]{32}", site.get("id", "")):
     raise SystemExit("Meet API trả về website không hợp lệ.")

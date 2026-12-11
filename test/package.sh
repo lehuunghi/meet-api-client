@@ -16,6 +16,7 @@ tar -czf "$work/$bundle" -C "$work/site" meet web
 updates='https://github.com/lehuunghi/meet-api-client/releases/download'
 bash scripts/package-release.sh "$work" https://meet.a.org.vn "$updates/v0.1.0" "$work/key.pem" "$updates"
 bash -n "$work/install.sh"
+test "$(grep -c 'User-Agent.*Meet-API-Client/1.0' "$work/install.sh")" = 3
 bash "$work/install.sh" --help | grep -- --domain
 grep -Fx "update_origin='$updates'" "$work/install.sh"
 grep -Fx "releases='$updates/v0.1.0'" "$work/install.sh"

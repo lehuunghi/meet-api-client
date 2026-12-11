@@ -174,5 +174,6 @@ func meetCloudTarget(req *http.Request) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Meet-Site", config.ID)
+	req.Header.Set("User-Agent", "Meet-API-Client/1.0")
 	return nil
 }

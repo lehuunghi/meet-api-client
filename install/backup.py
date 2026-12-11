@@ -33,6 +33,7 @@ def call(config, path, method="GET", payload=None, retry=False):
     headers = {
         "Authorization": "Bearer " + config["central-token"],
         "X-Meet-Site": config["central-id"],
+        "User-Agent": "Meet-API-Client/1.0",
     }
     if isinstance(payload, dict):
         payload = json.dumps(payload).encode()

@@ -27,7 +27,8 @@ def central_request(path, body=None):
     site = (BASE / "central-id").read_text().strip()
     req = urllib.request.Request(
         origin + path, data=None if body is None else json.dumps(body).encode(),
-        headers={"Authorization": "Bearer " + token, "X-Meet-Site": site, "Content-Type": "application/json"},
+        headers={"Authorization": "Bearer " + token, "X-Meet-Site": site, "Content-Type": "application/json",
+                 "User-Agent": "Meet-API-Client/1.0"},
     )
     with opener.open(req, timeout=15) as response:
         return json.loads(response.read(65537))
