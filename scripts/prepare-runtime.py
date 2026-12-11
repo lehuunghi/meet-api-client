@@ -34,6 +34,8 @@ replace("../web/src/main.tsx", '''              {!managed && (
                 </section>
               )}
 ''', "")
+replace("../web/src/main.tsx", '  const [managed, setManaged] = useState(false);\n', "")
+replace("../web/src/main.tsx", '          setManaged(v.managed);\n', "")
 replace("config.go", "func loadSettings() (systemSettings, error) {", "func loadLocalSettings() (systemSettings, error) {")
 replace("cloudflare.go", "\tres, e := a.client.Do(req)\n",
         "\tif e = meetCloudTarget(req); e != nil { return nil, e }\n"
