@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import json
+import re
 import shutil
 import sys
 
@@ -45,6 +46,11 @@ replace("../web/src/main.tsx",
         'import {AccountAppearance,SchoolNavIcon,useSchoolAppearance,useSchoolAppearanceIdentity} from "./school-appearance";',
         'import {SchoolNavIcon,useSchoolAppearance} from "./school-appearance";')
 replace("../web/src/main.tsx", ' useSchoolAppearanceIdentity();\n', "")
+overview_lines = (
+    '          {page==="overview"&&user.role==="admin"&&<SchoolThemeOverview courses={courses} meetings={meetings} classes={user.role==="admin"?classes:[]} role={user.role}/>}\n',
+    '          {page==="overview"&&!(schoolPathQuery(location.pathname,location.search).get("mon-hoc"))&&<SchoolToday role={user.role} demo={demo} meetings={meetings} onOpen={openRoom} canTeach={allowed("meetings")}/>}\n',
+)
+replace("../web/src/main.tsx", "".join(overview_lines), "".join(reversed(overview_lines)))
 replace("../web/src/school-account-menu.tsx", "AppearanceCycle,SchoolNavIcon", "SchoolNavIcon")
 replace("../web/src/school-account-menu.tsx", "<AppearanceCycle/>", "")
 replace("../web/src/school-experience.tsx", "import {setSchoolDefault} from './school-appearance';\n", "")
@@ -225,7 +231,6 @@ for path in [
     for previous, current in messages.items():
         new = new.replace(previous, current)
     if path.name in {"school-english.json", "academy-english-extra.json"}:
-        import re
         entries = json.loads(new)
         new = json.dumps({
             k: re.sub(r"\b(?:SFU|R2|Cloudflare Containers)\b",
