@@ -85,7 +85,7 @@ export function Setup() {
         ) : (
           <section className="section">
             <h2>Tạo trường và tài khoản quản trị</h2>
-            <p>Meet API quản lý SFU, ghi hình, thời hạn lưu và sao lưu R2.</p>
+            <p>Meet API quản lý kết nối Live, ghi hình và sao lưu.</p>
             <form onSubmit={event => {
               event.preventDefault();
               void submit(async () => {

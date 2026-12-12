@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -18,6 +19,7 @@ APP = Path("/opt/meet-site")
 RECIPIENT = BASE / "backup-recipient"
 IDENTITY = BASE / "backup-identity.age"
 STAMP = DATA / "last-vps-backup"
+PENDING = DATA / "pending-vps-backup"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -102,24 +104,31 @@ def run(scheduled):
     with open("/run/lock/meet-site-backup", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         config = credentials()
-        state = call(config, "/v1/config")
+        state = json.loads((BASE / "central.json").read_text())
         requested = state.get("backupRequestedAt") or 0
-        if scheduled:
-            last = json.loads(STAMP.read_text()) if STAMP.is_file() else {}
-            policy = state.get("backup", {"automatic": True, "intervalHours": 24})
-            if requested <= last.get("requested", 0) and (
-                not policy["automatic"] or time.time() - last.get("started", 0) < policy["intervalHours"] * 3600
-            ):
-                return
-        if not RECIPIENT.is_file() or not IDENTITY.is_file():
-            raise RuntimeError("Backup encryption has not been initialized")
-        # A request submitted during this upload is handled on the next timer run.
-        started = int(time.time())
-        with tempfile.TemporaryDirectory(prefix="backup-", dir=DATA) as tmp:
-            upload(config, make_archive(Path(tmp)))
+        if not PENDING.exists():
+            if scheduled:
+                last = json.loads(STAMP.read_text()) if STAMP.is_file() else {}
+                policy = state.get("backup", {"automatic": True, "intervalHours": 24})
+                if requested <= last.get("requested", 0) and (
+                    not policy["automatic"] or time.time() - last.get("started", 0) < policy["intervalHours"] * 3600
+                ):
+                    return
+            if not RECIPIENT.is_file() or not IDENTITY.is_file():
+                raise RuntimeError("Backup encryption has not been initialized")
+            with tempfile.TemporaryDirectory(prefix="backup-", dir=DATA) as tmp:
+                work = Path(tmp)
+                archive = make_archive(work)
+                ready = work / "pending"
+                ready.mkdir(mode=0o700)
+                archive.rename(ready / "website.tar.gz.age")
+                (ready / "state.json").write_text(json.dumps({"started": int(time.time()), "requested": requested}))
+                ready.rename(PENDING)
+        upload(config, PENDING / "website.tar.gz.age")
         temporary_stamp = STAMP.with_suffix(".tmp")
-        temporary_stamp.write_text(json.dumps({"started": started, "requested": requested}) + "\n")
+        temporary_stamp.write_bytes((PENDING / "state.json").read_bytes())
         temporary_stamp.replace(STAMP)
+        shutil.rmtree(PENDING)
 
 
 if __name__ == "__main__":

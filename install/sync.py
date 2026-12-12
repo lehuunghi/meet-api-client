@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from urllib.error import HTTPError
 
 BASE = Path("/etc/meet-site")
 APP = Path("/opt/meet-site")
@@ -21,24 +22,40 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect)
 
 
-def central_request(path, body=None):
+def central_request(path, body=None, headers=None, with_tag=False):
     origin = (BASE / "central-origin").read_text().strip()
     token = (BASE / "central-token").read_text().strip()
     site = (BASE / "central-id").read_text().strip()
     req = urllib.request.Request(
         origin + path, data=None if body is None else json.dumps(body).encode(),
         headers={"Authorization": "Bearer " + token, "X-Meet-Site": site, "Content-Type": "application/json",
-                 "User-Agent": "Meet-API-Client/1.0"},
+                 "User-Agent": "Meet-API-Client/1.0", **(headers or {})},
     )
     with opener.open(req, timeout=15) as response:
-        return json.loads(response.read(65537))
+        value = json.loads(response.read(65537))
+        return (value, response.headers.get("ETag")) if with_tag else value
 
 
-def fetch_config():
-    config = central_request("/v1/config")
+def validate_config(config):
     if config.get("id") != (BASE / "central-id").read_text().strip() or config.get("domain") != (BASE / "domain").read_text().strip():
         raise ValueError("Central config does not belong to this website")
     return config
+
+
+def fetch_config():
+    return validate_config(central_request("/v1/config"))
+
+
+def store_config(settings):
+    fd, name = tempfile.mkstemp(dir=BASE, prefix="central.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(settings, file)
+        os.chown(name, 0, BASE.stat().st_gid)
+        os.chmod(name, 0o640)
+        os.replace(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def installed_version():
@@ -56,17 +73,31 @@ def installed_version():
 
 def sync():
     previous = json.loads(target.read_text()) if target.is_file() else None
-    settings = fetch_config()
+    headers = {"X-Meet-Config": "local-v1"}
+    if previous and previous.get("_etag") and not previous.get("revoked"):
+        headers["If-None-Match"] = previous["_etag"]
+    try:
+        settings, tag = central_request("/v1/config", headers=headers, with_tag=True)
+        validate_config(settings)
+        if tag:
+            settings["_etag"] = tag
+    except HTTPError as error:
+        if error.code == 304 and previous and "If-None-Match" in headers:
+            settings = previous
+        elif error.code == 401 and previous:
+            try:
+                reason = json.loads(error.read(1024)).get("error")
+            except (ValueError, AttributeError):
+                raise error from None
+            if reason != "Website authentication failed":
+                raise
+            if not previous.get("revoked"):
+                store_config({**previous, "revoked": True})
+            return
+        else:
+            raise
     if settings != previous:
-        fd, name = tempfile.mkstemp(dir=BASE, prefix="central.")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                json.dump(settings, file)
-            os.chown(name, 0, BASE.stat().st_gid)
-            os.chmod(name, 0o640)
-            os.replace(name, target)
-        finally:
-            Path(name).unlink(missing_ok=True)
+        store_config(settings)
     if not (BASE / "installed").is_file():
         return
     version = installed_version()

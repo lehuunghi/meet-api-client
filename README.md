@@ -31,6 +31,8 @@ Với tên miền đã trỏ về VPS và chưa có website trong aaPanel, có t
 - Với VPS đã cài bản cũ, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` để nhận công cụ phục hồi. Khóa giải mã hiện có vẫn dùng được.
 - Nếu cài bị ngắt trước khi hoàn tất, sửa lỗi được báo và chạy lại cùng lệnh cho cùng tên miền.
 
+VPS đồng bộ cấu hình qua Meet API và giữ bản hợp lệ gần nhất. Khi Meet API hỗ trợ cấu hình cục bộ, backend gọi dịch vụ Live trực tiếp bằng khóa của website. Máy ghi và kho video hoạt động với cấu hình trên VPS. Bản sao VPS được mã hóa và giữ lại trên đĩa nếu chưa gửi được. Sau khi Meet API hoạt động lại, dịch vụ sao lưu tự tiếp tục gửi bản đang chờ. Mọi tài khoản Trường học dùng mẫu 03.
+
 ## Phục hồi và đổi tên miền
 
 1. Trong **Meet API → Website → Chi tiết → Sao lưu R2**, tạo bản sao cấu hình và yêu cầu bản sao VPS. Tải tệp VPS khi có ngày sao lưu mới. Giữ tệp `backup-identity.age` riêng với bản sao mã hóa. Video nằm trong kho R2 video đã cấp cho website.

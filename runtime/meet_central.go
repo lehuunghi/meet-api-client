@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -24,10 +25,13 @@ type centralSiteConfig struct {
 	LiveEnabled *bool  `json:"liveEnabled"`
 	Revision    int    `json:"revision"`
 	AppID       string `json:"appId"`
+	ExpiresOn   string `json:"expiresOn"`
+	Revoked     bool   `json:"revoked"`
 	SFUs        []struct {
-		AppID   string `json:"appId"`
-		Weight  int    `json:"weight"`
-		Enabled bool   `json:"enabled"`
+		AppID     string `json:"appId"`
+		AppSecret string `json:"appSecret"`
+		Weight    int    `json:"weight"`
+		Enabled   bool   `json:"enabled"`
 	} `json:"sfus"`
 	Recording struct {
 		Mode          string `json:"mode"`
@@ -86,6 +90,7 @@ func loadSettings() (systemSettings, error) {
 	if config.LiveEnabled != nil {
 		live = *config.LiveEnabled
 	}
+	live = live && config.runtimeAllowed()
 	for i, provider := range config.SFUs {
 		id := "meet-api"
 		if i != 0 {
@@ -105,6 +110,11 @@ func loadSettings() (systemSettings, error) {
 		settings.CloudRecording = cloudRecordingSettings{Origin: recorder.Origin, Site: config.ID, Token: recorder.Token}
 	}
 	return settings, nil
+}
+
+func (config centralSiteConfig) runtimeAllowed() bool {
+	today := time.Now().UTC().Add(7 * time.Hour).Format("2006-01-02")
+	return !config.Revoked && (config.ExpiresOn == "" || today <= config.ExpiresOn)
 }
 
 func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRecordingSettings, assign bool) cloudRecordingSettings {
@@ -162,6 +172,22 @@ func meetCloudTarget(req *http.Request) error {
 	config, err := centralConfig()
 	if err != nil {
 		return err
+	}
+	if !config.runtimeAllowed() {
+		return errors.New("live service unavailable")
+	}
+	if req.URL.Scheme != "https" || req.URL.Host != "rtc.live.cloudflare.com" {
+		return errors.New("unexpected media endpoint")
+	}
+	app, _, valid := strings.Cut(strings.TrimPrefix(req.URL.Path, "/v1/apps/"), "/")
+	if !valid {
+		return errors.New("invalid media application")
+	}
+	for _, provider := range config.SFUs {
+		if provider.AppID == app && provider.AppSecret != "" {
+			req.Header.Set("Authorization", "Bearer "+provider.AppSecret)
+			return nil
+		}
 	}
 	token := secret("MEET_CENTRAL_TOKEN")
 	if len(token) != 64 {

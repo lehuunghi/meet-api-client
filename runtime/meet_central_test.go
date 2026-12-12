@@ -75,3 +75,27 @@ func TestMeetSetupCodeUsesSiteCredential(t *testing.T) {
 		t.Fatalf("website code validation failed: %v", err)
 	}
 }
+
+func TestMeetUsesLocalMediaCredentialsWhileCentralIsUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "central.json")
+	t.Setenv("MEET_CENTRAL_URL", "https://unavailable.example.org")
+	t.Setenv("MEET_CENTRAL_CONFIG", path)
+	payload := "{\"id\":\"site-id\",\"domain\":\"school.edu.vn\",\"revision\":1,\"sfus\":[{\"appId\":\"site-app\",\"appSecret\":\"dedicated-secret\",\"enabled\":true}]}"
+	if err := os.WriteFile(path, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "https://rtc.live.cloudflare.com/v1/apps/site-app/sessions/new", nil)
+	if err := meetCloudTarget(req); err != nil {
+		t.Fatal(err)
+	}
+	if req.URL.Host != "rtc.live.cloudflare.com" || req.Header.Get("Authorization") != "Bearer dedicated-secret" ||
+		req.Header.Get("X-Meet-Site") != "" {
+		t.Fatal("expected direct provider routing and credentials")
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(payload, "\"revision\":1,", "\"revision\":1,\"revoked\":true,", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := meetCloudTarget(req); err == nil {
+		t.Fatal("revoked website retained live access")
+	}
+}

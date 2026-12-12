@@ -166,3 +166,95 @@
     transition: none;
   }
 }
+
+/* Model 03. Keep the schedule and its next action on the same reading edge. */
+.school-shell[data-school-theme="classroom"] {
+  --meet-ui-ground: #f2f6fb;
+  --meet-ui-line: #dae4ef;
+  --meet-ui-ink: #122138;
+  --meet-ui-muted: #475a72;
+  --school-dock-active: #144eb4;
+  --school-dock-selected: #e9f1ff;
+}
+
+.school-shell[data-school-theme="classroom"] .content { max-width: 1344px; }
+.school-shell[data-school-theme="classroom"] > main > header {
+  min-height: 64px;
+}
+.school-shell[data-school-theme="classroom"] > aside > nav > button {
+  min-height: 44px;
+}
+.school-shell[data-school-theme="classroom"] .school-schedule-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-block-end: 16px;
+}
+.school-shell[data-school-theme="classroom"] .school-schedule-head h2 { margin: 0; }
+.school-shell[data-school-theme="classroom"] .school-schedule-head p { margin: 4px 0 0; }
+.school-shell[data-school-theme="classroom"] label.school-schedule-date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+}
+.school-shell[data-school-theme="classroom"] .school-schedule-date input {
+  min-height: 38px;
+  width: min(154px, 100%);
+  font-variant-numeric: tabular-nums;
+}
+.school-shell[data-school-theme="classroom"] :is(.school-learner-today, .school-today) {
+  border-color: #c8d9ee;
+  box-shadow: 0 4px 14px #1736640b;
+}
+.school-shell[data-school-theme="classroom"] .school-calendar-table :is(th, td) {
+  padding: 11px 12px;
+}
+.school-shell[data-school-theme="classroom"] .school-calendar-table td small {
+  color: var(--meet-ui-muted);
+}
+.school-shell[data-school-theme="classroom"] .school-calendar-table .is-live td { background: #edf5ff; }
+.school-shell[data-school-theme="classroom"] .school-calendar-table .is-live button {
+  color: #fff;
+  background: #144eb4;
+  border-color: #144eb4;
+}
+.school-shell[data-school-theme="classroom"] .school-calendar-table button:disabled {
+  color: #4b5b71;
+  background: #e7edf5;
+  border-color: #d7e2ef;
+  opacity: 1;
+}
+.school-shell[data-school-theme="classroom"] .school-quick-preferences { margin-block: 6px; }
+.school-shell[data-school-theme="classroom"] .school-account-trigger[aria-expanded="true"] {
+  border-color: #95b4e6;
+}
+.school-sign-in[data-school-theme="classroom"] .school-auth-heading,
+.school-sign-in[data-school-theme="classroom"] form > label {
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .school-shell[data-school-theme="classroom"] > main > header { min-height: 56px; }
+  .school-shell[data-school-theme="classroom"] .school-schedule-head {
+    gap: 10px;
+    margin-block-end: 12px;
+  }
+  .school-shell[data-school-theme="classroom"] .school-learner-today .school-calendar-table tr {
+    border-radius: var(--meet-ui-radius) !important;
+    padding: 13px;
+  }
+  .school-shell[data-school-theme="classroom"] .school-learner-today .school-calendar-table td {
+    padding: 0;
+  }
+  .school-shell[data-school-theme="classroom"] .school-learner-today .school-calendar-table .is-live td {
+    background: transparent;
+  }
+  .school-shell[data-school-theme="classroom"] .school-mobile-dock > button {
+    border-radius: var(--meet-ui-radius) !important;
+  }
+}
