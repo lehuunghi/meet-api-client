@@ -95,7 +95,7 @@ replace("recording_workers.go", '\traw, e := a.cache.GetDel(r.Context(), "record
         '\tif a.enrollNativeMeetRecorder(w, r, in.Code, in.Platform, in.Version) { return }\n'
         '\traw, e := a.cache.GetDel(r.Context(), "recorder-enroll:"+digest(in.Code)).Result()')
 replace("recording_workers.go", '\tvar availability struct {\n\t\tAvailable *bool',
-        '\tconfig, allowed := allowNativeMeetRecorder(node)\n'
+        '\tconfig, allowed := a.allowNativeMeetRecorder(r.Context(), node)\n'
         '\tif !allowed { problem(w, http.StatusUnauthorized, "Máy ghi không nhận lớp mới"); return }\n'
         '\tvar availability struct {\n\t\tAvailable *bool')
 replace("recording_workers.go", "\tfor _, c := range list {\n\t\tkind := \"\"",
@@ -164,6 +164,9 @@ replace("setup.go", '\tif configPath("settings.json") == "" {\n',
         '\tif configPath("settings.json") == "" {\n')
 replace("main.go", '\tgo a.retentionLoop(ctx)\n',
         '\tgo a.retentionLoop(ctx)\n\tgo a.centralRecordingPolicyLoop(ctx)\n\tgo a.reportMeetSFUMetrics(ctx)\n\tgo a.reportNativeMeetRecorders(ctx)\n')
+replace("main.go", "\tif e = migrateLessonRecording(c); e != nil {\n\t\treturn e\n\t}\n",
+        "\tif e = migrateLessonRecording(c); e != nil {\n\t\treturn e\n\t}\n"
+        "\tif e = migrateNativeMeetRecorders(c); e != nil { return e }\n")
 replace("retention.go", '\tif !cfg.R2.Enabled {\n',
         '\tif !cfg.R2.Enabled || !a.centralRecordingPolicyCurrent(cfg) {\n')
 replace("main.go", '\tm.HandleFunc("GET /api/meetings/{id}/recordings/{recording}/download", a.auth(a.recordingDownload))\n',
@@ -210,6 +213,11 @@ translations.update({
     "Kho video chưa phản hồi. Vui lòng thử lại.": "Video storage is not responding. Try again.",
     "Kích thước tệp không hợp lệ.": "Invalid file size.",
     "Liên kết đã hết hạn hoặc không còn hiệu lực.": "This link has expired or is no longer valid.",
+    "Chưa đồng bộ được cấu hình máy ghi": "The recorder settings have not synced yet.",
+    "Website chưa đăng ký được máy ghi": "The website could not register the recorder.",
+    "Mã ghép đã dùng hoặc website chưa khởi tạo trường học": "The pairing code has been used or the school is not set up yet.",
+    "Mã ghép không hợp lệ, đã hết hạn hoặc chưa đồng bộ đến website": "The pairing code is invalid, expired, or has not synced to the website yet.",
+    "Máy ghi không nhận lớp mới": "This recorder is not accepting new classes.",
 })
 translation_file.write_text(json.dumps(translations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 replace("cloud_recording.go",

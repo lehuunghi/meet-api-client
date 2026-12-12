@@ -123,20 +123,19 @@ func TestMeetNativeRecorderRightsAndRotationAreCached(t *testing.T) {
 	if err := os.WriteFile(path, []byte(payload), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if config, allowed := allowNativeMeetRecorder("active"); !allowed || !config.Allocation.RecorderRoundRobin {
+	app := &app{}
+	if config, allowed := app.allowNativeMeetRecorder(t.Context(), "active"); !allowed || !config.Allocation.RecorderRoundRobin {
 		t.Fatal("active machine lost local authorization")
 	}
-	for _, device := range []string{"paused", "missing"} {
-		if _, allowed := allowNativeMeetRecorder(device); allowed {
-			t.Fatalf("%s accepted a new job", device)
-		}
+	if _, allowed := app.allowNativeMeetRecorder(t.Context(), "paused"); allowed {
+		t.Fatal("paused device accepted a new job")
 	}
 	if meetSFURoundRobin() || meetDefaultRecordingMode() != "cluster" {
 		t.Fatal("website allocation did not apply the local configuration")
 	}
 	request := httptest.NewRequest(http.MethodPost, "https://school.edu.vn/api/recorder-agent/enroll", nil)
 	response := httptest.NewRecorder()
-	if handled := (&app{}).enrollNativeMeetRecorder(response, request, strings.Repeat("f", 64), "linux", "2"); !handled || response.Code != http.StatusForbidden {
+	if handled := app.enrollNativeMeetRecorder(response, request, strings.Repeat("f", 64), "linux", "2"); !handled || response.Code != http.StatusForbidden {
 		t.Fatal("unknown code did not fail safely before database access")
 	}
 }

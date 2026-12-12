@@ -21,6 +21,20 @@ type nativeMeetRecorder struct {
 	ExpiresAt      int64  `json:"expiresAt"`
 }
 
+func migrateNativeMeetRecorders(conn *sql.Conn) error {
+	ctx := context.Background()
+	var count int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema=DATABASE() AND table_name='recorder_nodes' AND column_name='meet_api_managed'`).Scan(&count); err != nil {
+		return err
+	}
+	if count != 0 {
+		return nil
+	}
+	_, err := conn.ExecContext(ctx, "ALTER TABLE recorder_nodes ADD COLUMN meet_api_managed BOOLEAN NOT NULL DEFAULT FALSE")
+	return err
+}
+
 func (a *app) enrollNativeMeetRecorder(w http.ResponseWriter, r *http.Request, code, platform, version string) bool {
 	if os.Getenv("MEET_CENTRAL_URL") == "" {
 		return false
@@ -41,8 +55,8 @@ func (a *app) enrollNativeMeetRecorder(w http.ResponseWriter, r *http.Request, c
 		}
 		token := uid() + uid()
 		result, err := a.db.ExecContext(r.Context(), `INSERT IGNORE INTO recorder_nodes
-			(id,school_id,name,token_hash,platform,version,last_seen)
-			SELECT ?,id,?,?,?,?,UTC_TIMESTAMP(6) FROM schools WHERE (SELECT COUNT(*) FROM schools)=1`,
+			(id,school_id,name,token_hash,platform,version,last_seen,meet_api_managed)
+			SELECT ?,id,?,?,?,?,UTC_TIMESTAMP(6),TRUE FROM schools WHERE (SELECT COUNT(*) FROM schools)=1`,
 			node.ID, node.Name, digest(token), platform, version)
 		if err != nil {
 			problem(w, http.StatusServiceUnavailable, "Website chưa đăng ký được máy ghi")
@@ -60,7 +74,7 @@ func (a *app) enrollNativeMeetRecorder(w http.ResponseWriter, r *http.Request, c
 	return true
 }
 
-func allowNativeMeetRecorder(nodeID string) (centralSiteConfig, bool) {
+func (a *app) allowNativeMeetRecorder(ctx context.Context, nodeID string) (centralSiteConfig, bool) {
 	if os.Getenv("MEET_CENTRAL_URL") == "" {
 		return centralSiteConfig{}, true
 	}
@@ -68,15 +82,21 @@ func allowNativeMeetRecorder(nodeID string) (centralSiteConfig, bool) {
 	if err != nil || !config.runtimeAllowed() {
 		return config, false
 	}
-	if config.NativeRecorders == nil {
-		return config, true
+	if enabled, known := nativeRecorderStatus(config.NativeRecorders, nodeID); known {
+		return config, enabled
 	}
-	for _, node := range config.NativeRecorders {
+	var managed bool
+	err = a.db.QueryRowContext(ctx, "SELECT meet_api_managed FROM recorder_nodes WHERE id=?", nodeID).Scan(&managed)
+	return config, err == nil && !managed
+}
+
+func nativeRecorderStatus(pool []nativeMeetRecorder, nodeID string) (bool, bool) {
+	for _, node := range pool {
 		if node.ID == nodeID {
-			return config, node.Enabled
+			return node.Enabled, true
 		}
 	}
-	return config, false
+	return false, false
 }
 
 func nextNativeRecorder(pool []nativeMeetRecorder, ready map[string]bool, last string) string {
@@ -97,7 +117,8 @@ func nextNativeRecorder(pool []nativeMeetRecorder, ready map[string]bool, last s
 }
 
 func (a *app) takeNativeRecorderTurn(ctx context.Context, config centralSiteConfig, school, nodeID string) (func(), bool) {
-	if !config.Allocation.RecorderRoundRobin || len(config.NativeRecorders) < 2 {
+	_, managed := nativeRecorderStatus(config.NativeRecorders, nodeID)
+	if !managed || !config.Allocation.RecorderRoundRobin || len(config.NativeRecorders) < 2 {
 		return func() {}, true
 	}
 	if err := a.cache.Set(ctx, "meet-recorder-ready:"+nodeID, "1", 15*time.Second).Err(); err != nil {
@@ -133,7 +154,8 @@ func (a *app) takeNativeRecorderTurn(ctx context.Context, config centralSiteConf
 }
 
 func (a *app) recordNativeRecorderTurn(ctx context.Context, config centralSiteConfig, school, node string) {
-	if config.Allocation.RecorderRoundRobin {
+	_, managed := nativeRecorderStatus(config.NativeRecorders, node)
+	if managed && config.Allocation.RecorderRoundRobin {
 		a.cache.Set(ctx, "meet-recorder-cursor:"+school, node, 0)
 	}
 }
