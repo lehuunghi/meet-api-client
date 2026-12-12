@@ -68,7 +68,7 @@
 }
 .school-shell[data-school-admin-page] .heading { margin-block: 0 22px; }
 .school-shell[data-school-admin-page] .heading h1 { color: var(--admin-canvas-text); }
-.school-shell[data-school-admin-page] .content button:not(.secondary, .danger, .plain-action, .school-staff-summary, [aria-pressed="false"], [aria-selected="false"]) {
+.school-shell[data-school-admin-page] .content button:not(.secondary, .danger, .plain-action, .school-staff-summary, .school-class-shortcut, [aria-pressed="false"], [aria-selected="false"]) {
   background: var(--admin-accent);
   color: var(--admin-accent-text);
   border-color: var(--admin-accent);
@@ -80,6 +80,9 @@
 }
 .school-shell[data-school-admin-page] .content button:is(.secondary:not(.danger), [role="tab"][aria-selected="false"]):hover {
   background: var(--admin-soft);
+}
+.school-shell[data-school-admin-page] .content .school-class-shortcut :is(.school-nav-icon,.class-shortcut-link) {
+  color: var(--admin-link);
 }
 .school-shell[data-school-admin-page] .content .account-actions button.danger {
   color: #9a332a;
@@ -455,6 +458,17 @@
   }
   .school-shell[data-school-admin-page] .content .academic-filters > label:has(> :is(input,select)) {
     max-inline-size: none;
+  }
+  .school-shell[data-school-admin-page] .content .learning-filters > .learning-filter {
+    display: grid;
+    gap: var(--admin-field-gap);
+  }
+  .school-shell[data-school-admin-page] .content .learning-filter > :is(input,select) {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+  .school-shell[data-school-admin-page] .content .schedule-form-grid > label:has(> select > option[value=""]) {
+    grid-column: 1 / -1;
   }
   .school-shell[data-school-admin-page] .content .academic-admin > section > fieldset > form > label {
     flex-basis: min(100%, 128px);
