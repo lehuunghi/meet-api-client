@@ -17,7 +17,8 @@ type meetMediaObject struct {
 }
 
 func (a *app) meetMediaLink(w http.ResponseWriter, r *http.Request, target, method string, ttl time.Duration, size int64) (string, bool) {
-	if os.Getenv("MEET_CENTRAL_URL") == "" {
+	job, recorder := r.Context().Value(recordingJobKey{}).(recordingWorkerJob)
+	if os.Getenv("MEET_CENTRAL_URL") == "" || (recorder && (job.Node != "" || job.Mode == "cloudflare")) {
 		return target, true
 	}
 	u := who(r)

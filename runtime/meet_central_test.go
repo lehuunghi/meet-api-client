@@ -99,3 +99,44 @@ func TestMeetUsesLocalMediaCredentialsWhileCentralIsUnavailable(t *testing.T) {
 		t.Fatal("revoked website retained live access")
 	}
 }
+
+func TestNativeRecorderRotationSkipsUnavailableDevicesAndWraps(t *testing.T) {
+	pool := []nativeMeetRecorder{{ID: "a", Enabled: true}, {ID: "b", Enabled: false}, {ID: "c", Enabled: true}}
+	online := map[string]bool{"a": true, "b": true, "c": true}
+	for _, check := range []struct{ last, expected string }{{"", "a"}, {"a", "c"}, {"c", "a"}} {
+		if next := nextNativeRecorder(pool, online, check.last); next != check.expected {
+			t.Fatalf("after %s got %s, want %s", check.last, next, check.expected)
+		}
+	}
+	delete(online, "c")
+	if next := nextNativeRecorder(pool, online, "a"); next != "a" {
+		t.Fatalf("remaining available device omitted: %s", next)
+	}
+}
+
+func TestMeetNativeRecorderRightsAndRotationAreCached(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "central.json")
+	t.Setenv("MEET_CENTRAL_URL", "https://unavailable.example.org")
+	t.Setenv("MEET_CENTRAL_CONFIG", path)
+	payload := `{"id":"site-id","domain":"school.edu.vn","revision":1,"sfus":[],"recording":{"mode":"cluster"},"allocation":{"sfuRoundRobin":false,"recorderRoundRobin":true},"nativeRecorders":[{"id":"active","enabled":true},{"id":"paused","enabled":false}]}`
+	if err := os.WriteFile(path, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if config, allowed := allowNativeMeetRecorder("active"); !allowed || !config.Allocation.RecorderRoundRobin {
+		t.Fatal("active machine lost local authorization")
+	}
+	for _, device := range []string{"paused", "missing"} {
+		if _, allowed := allowNativeMeetRecorder(device); allowed {
+			t.Fatalf("%s accepted a new job", device)
+		}
+	}
+	if meetSFURoundRobin() || meetDefaultRecordingMode() != "cluster" {
+		t.Fatal("website allocation did not apply the local configuration")
+	}
+	request := httptest.NewRequest(http.MethodPost, "https://school.edu.vn/api/recorder-agent/enroll", nil)
+	response := httptest.NewRecorder()
+	if handled := (&app{}).enrollNativeMeetRecorder(response, request, strings.Repeat("f", 64), "linux", "2"); !handled || response.Code != http.StatusForbidden {
+		t.Fatal("unknown code did not fail safely before database access")
+	}
+}

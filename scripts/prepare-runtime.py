@@ -18,6 +18,7 @@ def replace(name, old, new):
 
 
 shutil.copyfile(root / "runtime/meet_central.go", api / "meet_central.go")
+shutil.copyfile(root / "runtime/meet_native_recorders.go", api / "meet_native_recorders.go")
 shutil.copyfile(root / "runtime/meet_central_test.go", api / "meet_central_test.go")
 shutil.copyfile(root / "runtime/meet_setup.go", api / "meet_setup.go")
 shutil.copyfile(root / "runtime/meet_media.go", api / "meet_media.go")
@@ -82,6 +83,29 @@ replace("../web/src/school-today.tsx",
         '        {displayRole !== "student" && (issues.length > 0 || attention) && (',
         '        {dateControl}\n        {displayRole !== "student" && (issues.length > 0 || attention) && (')
 replace("config.go", "func loadSettings() (systemSettings, error) {", "func loadLocalSettings() (systemSettings, error) {")
+replace("allocation.go", "\t\tp, e = chooseProvider(eligible, last)",
+        "\t\tif !meetSFURoundRobin() { last = \"\" }\n\t\tp, e = chooseProvider(eligible, last)")
+replace("recording_policy.go", '\t"errors"\n', '\t"errors"\n\t"os"\n')
+replace("recording_policy.go", "func defaultRecordingMode(ctx context.Context, db recordingPolicyReader, school string) (string, error) {",
+        "func defaultRecordingMode(ctx context.Context, db recordingPolicyReader, school string) (string, error) {\n"
+        "\tif mode := meetDefaultRecordingMode(); mode != \"\" { return mode, nil }")
+replace("recording_policy.go", "if cfg, err := loadSettings(); err == nil && cfg.CloudRecording.ready() && cfg.R2.Enabled {",
+        'if cfg, err := loadSettings(); os.Getenv("MEET_CENTRAL_URL") == "" && err == nil && cfg.CloudRecording.ready() && cfg.R2.Enabled {')
+replace("recording_workers.go", '\traw, e := a.cache.GetDel(r.Context(), "recorder-enroll:"+digest(in.Code)).Result()',
+        '\tif a.enrollNativeMeetRecorder(w, r, in.Code, in.Platform, in.Version) { return }\n'
+        '\traw, e := a.cache.GetDel(r.Context(), "recorder-enroll:"+digest(in.Code)).Result()')
+replace("recording_workers.go", '\tvar availability struct {\n\t\tAvailable *bool',
+        '\tconfig, allowed := allowNativeMeetRecorder(node)\n'
+        '\tif !allowed { problem(w, http.StatusUnauthorized, "Máy ghi không nhận lớp mới"); return }\n'
+        '\tvar availability struct {\n\t\tAvailable *bool')
+replace("recording_workers.go", "\tfor _, c := range list {\n\t\tkind := \"\"",
+        "\tif len(list) > 0 {\n"
+        "\t\trelease, allowed := a.takeNativeRecorderTurn(r.Context(), config, school, node)\n"
+        "\t\tif !allowed { send(w, 200, map[string]any{\"job\": nil}); return }\n"
+        "\t\tdefer release()\n\t}\n\tfor _, c := range list {\n\t\tkind := \"\"")
+replace("recording_workers.go", "\t\tif j, ok := a.claimRecording(r, school, c.meeting, c.owner, node, kind); ok {\n",
+        "\t\tif j, ok := a.claimRecording(r, school, c.meeting, c.owner, node, kind); ok {\n"
+        "\t\t\ta.recordNativeRecorderTurn(r.Context(), config, school, node)\n")
 replace("sfu_budget.go", '\t"errors"\n', '\t"errors"\n\t"io"\n')
 replace("sfu_budget.go", "func managedSFUBudget(db *sql.DB) error {",
         "func managedSFUBudget(db *sql.DB) error {\n\treturn writeSFUBudget(db, os.Stdout)\n}\n\n"
@@ -139,7 +163,7 @@ replace("setup.go", '\tif configPath("settings.json") == "" {\n',
         '\tif os.Getenv("MEET_CENTRAL_URL") != "" { a.meetCreateFirstSchool(w, r, in.School); return }\n'
         '\tif configPath("settings.json") == "" {\n')
 replace("main.go", '\tgo a.retentionLoop(ctx)\n',
-        '\tgo a.retentionLoop(ctx)\n\tgo a.centralRecordingPolicyLoop(ctx)\n\tgo a.reportMeetSFUMetrics(ctx)\n')
+        '\tgo a.retentionLoop(ctx)\n\tgo a.centralRecordingPolicyLoop(ctx)\n\tgo a.reportMeetSFUMetrics(ctx)\n\tgo a.reportNativeMeetRecorders(ctx)\n')
 replace("retention.go", '\tif !cfg.R2.Enabled {\n',
         '\tif !cfg.R2.Enabled || !a.centralRecordingPolicyCurrent(cfg) {\n')
 replace("main.go", '\tm.HandleFunc("GET /api/meetings/{id}/recordings/{recording}/download", a.auth(a.recordingDownload))\n',

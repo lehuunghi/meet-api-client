@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,7 +29,12 @@ type centralSiteConfig struct {
 	AppID       string `json:"appId"`
 	ExpiresOn   string `json:"expiresOn"`
 	Revoked     bool   `json:"revoked"`
-	SFUs        []struct {
+	Allocation  struct {
+		SFURoundRobin      *bool `json:"sfuRoundRobin"`
+		RecorderRoundRobin bool  `json:"recorderRoundRobin"`
+	} `json:"allocation"`
+	NativeRecorders []nativeMeetRecorder `json:"nativeRecorders"`
+	SFUs            []struct {
 		AppID          string `json:"appId"`
 		AppSecret      string `json:"appSecret"`
 		Weight         int    `json:"weight"`
@@ -177,39 +183,46 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 	return cloudRecordingSettings{}
 }
 
-func (a *app) reportMeetSFUMetrics(ctx context.Context) {
+func postMeetWebsiteStatus(ctx context.Context, site, path string, data io.Reader) {
 	base, err := url.Parse(os.Getenv("MEET_CENTRAL_URL"))
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
 		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.Fragment != "" {
 		return
 	}
-	base.Path = "/v1/sfu-metrics"
+	token := secret("MEET_CENTRAL_TOKEN")
+	if len(token) != 64 {
+		return
+	}
+	base.Path = path
 	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), data)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Meet-Site", site)
+	req.Header.Set("Content-Type", "application/json")
+	if response, err := client.Do(req); err == nil {
+		response.Body.Close()
+	}
+}
+
+func (a *app) reportMeetSFUMetrics(ctx context.Context) {
+	if os.Getenv("MEET_CENTRAL_URL") == "" {
+		return
+	}
 	report := func() {
 		config, err := centralConfig()
 		if err != nil || config.Revoked || len(config.SFUs) == 0 {
-			return
-		}
-		token := secret("MEET_CENTRAL_TOKEN")
-		if len(token) != 64 {
 			return
 		}
 		var data bytes.Buffer
 		if writeSFUBudget(a.db, &data) != nil {
 			return
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), &data)
-		if err != nil {
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Meet-Site", config.ID)
-		req.Header.Set("Content-Type", "application/json")
-		if response, err := client.Do(req); err == nil {
-			response.Body.Close()
-		}
+		postMeetWebsiteStatus(ctx, config.ID, "/v1/sfu-metrics", &data)
 	}
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
