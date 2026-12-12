@@ -173,7 +173,7 @@ func meetCloudTarget(req *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if !config.runtimeAllowed() {
+	if !config.runtimeAllowed() || (config.LiveEnabled != nil && !*config.LiveEnabled) {
 		return errors.New("live service unavailable")
 	}
 	if req.URL.Scheme != "https" || req.URL.Host != "rtc.live.cloudflare.com" {

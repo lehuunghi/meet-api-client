@@ -149,6 +149,13 @@ translations.update({
     "Tạo trường và tài khoản quản trị": "Create the school and administrator account",
     "Meet API quản lý kết nối Live, ghi hình và sao lưu.": "Meet API manages live connections, recordings, and backups.",
     "Khởi tạo trường": "Create school",
+    "Máy ghi trực tuyến": "Online recorder",
+    "Chưa mở được tệp. Vui lòng thử lại.": "Could not open the file. Try again.",
+    "Chưa truyền được tệp. Vui lòng thử lại.": "Could not transfer the file. Try again.",
+    "Kết nối đang bận; vui lòng thử lại": "The connection is busy. Try again.",
+    "Kho video chưa phản hồi. Vui lòng thử lại.": "Video storage is not responding. Try again.",
+    "Kích thước tệp không hợp lệ.": "Invalid file size.",
+    "Liên kết đã hết hạn hoặc không còn hiệu lực.": "This link has expired or is no longer valid.",
 })
 translation_file.write_text(json.dumps(translations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 replace("cloud_recording.go",
@@ -217,5 +224,14 @@ for path in [
     new = old
     for previous, current in messages.items():
         new = new.replace(previous, current)
+    if path.name in {"school-english.json", "academy-english-extra.json"}:
+        import re
+        entries = json.loads(new)
+        new = json.dumps({
+            k: re.sub(r"\b(?:SFU|R2|Cloudflare Containers)\b",
+                      lambda match: {"SFU": "live connection", "R2": "video storage",
+                                     "Cloudflare Containers": "online recorder"}[match[0]], v)
+            for k, v in entries.items()
+        }, ensure_ascii=False, indent=2) + "\n"
     if new != old:
         path.write_text(new, encoding="utf-8")
