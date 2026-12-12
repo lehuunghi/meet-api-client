@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -134,21 +135,18 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 		return primary
 	}
 	config, err := centralConfig()
-	if err != nil || (len(config.Recording.Recorders) < 2 && len(config.Recording.RetiredRecorders) == 0) {
+	if err != nil || (len(config.Recording.Recorders) == 0 && len(config.Recording.RetiredRecorders) == 0) {
 		return primary
 	}
 	key := "meet-cloud-recorder:" + meeting
 	origin, err := a.cache.Get(ctx, key).Result()
 	if errors.Is(err, redis.Nil) {
-		if !assign {
-			return primary
-		}
-		if len(config.Recording.Recorders) == 0 {
-			return cloudRecordingSettings{}
-		}
-		// Keep existing recorder jobs on the original endpoint when the pool is expanded.
+		hadRecording := a.cache.Exists(ctx, "cloud-recording-state:"+meeting).Val() > 0
 		origin = primary.Origin
-		if a.cache.Exists(ctx, "cloud-recording-state:"+meeting).Val() == 0 {
+		if hadRecording && len(config.Recording.Recorders) == 0 && len(config.Recording.RetiredRecorders) == 1 {
+			origin = config.Recording.RetiredRecorders[0].Origin
+		}
+		if assign && !hadRecording {
 			score := ""
 			for _, node := range config.Recording.Recorders {
 				if next := digest(meeting + ":" + node.Origin); next > score {
@@ -156,12 +154,17 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 				}
 			}
 		}
-		created, err := a.cache.SetNX(ctx, key, origin, 48*time.Hour).Result()
-		if err != nil {
+		if origin == "" {
 			return cloudRecordingSettings{}
 		}
-		if !created {
-			origin = a.cache.Get(ctx, key).Val()
+		if assign {
+			created, err := a.cache.SetNX(ctx, key, origin, 48*time.Hour).Result()
+			if err != nil {
+				return cloudRecordingSettings{}
+			}
+			if !created {
+				origin = a.cache.Get(ctx, key).Val()
+			}
 		}
 	} else if err != nil {
 		return cloudRecordingSettings{}
@@ -172,6 +175,53 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 		}
 	}
 	return cloudRecordingSettings{}
+}
+
+func (a *app) reportMeetSFUMetrics(ctx context.Context) {
+	base, err := url.Parse(os.Getenv("MEET_CENTRAL_URL"))
+	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
+		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.Fragment != "" {
+		return
+	}
+	base.Path = "/v1/sfu-metrics"
+	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	report := func() {
+		config, err := centralConfig()
+		if err != nil || config.Revoked || len(config.SFUs) == 0 {
+			return
+		}
+		token := secret("MEET_CENTRAL_TOKEN")
+		if len(token) != 64 {
+			return
+		}
+		var data bytes.Buffer
+		if writeSFUBudget(a.db, &data) != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), &data)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Meet-Site", config.ID)
+		req.Header.Set("Content-Type", "application/json")
+		if response, err := client.Do(req); err == nil {
+			response.Body.Close()
+		}
+	}
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	report()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			report()
+		}
+	}
 }
 
 func meetCloudTarget(req *http.Request) error {

@@ -82,6 +82,11 @@ replace("../web/src/school-today.tsx",
         '        {displayRole !== "student" && (issues.length > 0 || attention) && (',
         '        {dateControl}\n        {displayRole !== "student" && (issues.length > 0 || attention) && (')
 replace("config.go", "func loadSettings() (systemSettings, error) {", "func loadLocalSettings() (systemSettings, error) {")
+replace("sfu_budget.go", '\t"errors"\n', '\t"errors"\n\t"io"\n')
+replace("sfu_budget.go", "func managedSFUBudget(db *sql.DB) error {",
+        "func managedSFUBudget(db *sql.DB) error {\n\treturn writeSFUBudget(db, os.Stdout)\n}\n\n"
+        "func writeSFUBudget(db *sql.DB, output io.Writer) error {")
+replace("sfu_budget.go", "json.NewEncoder(os.Stdout)", "json.NewEncoder(output)")
 replace("config.go", "type sfuProvider struct {", 'type sfuProvider struct {\n\tMaxRooms int `json:"-"`')
 replace("sfu_budget.go", "\t\tif !p.Enabled {\n\t\t\tcontinue\n\t\t}\n\t\tvar used uint64\n", """\t\tif !p.Enabled {
 			continue
@@ -134,7 +139,7 @@ replace("setup.go", '\tif configPath("settings.json") == "" {\n',
         '\tif os.Getenv("MEET_CENTRAL_URL") != "" { a.meetCreateFirstSchool(w, r, in.School); return }\n'
         '\tif configPath("settings.json") == "" {\n')
 replace("main.go", '\tgo a.retentionLoop(ctx)\n',
-        '\tgo a.retentionLoop(ctx)\n\tgo a.centralRecordingPolicyLoop(ctx)\n')
+        '\tgo a.retentionLoop(ctx)\n\tgo a.centralRecordingPolicyLoop(ctx)\n\tgo a.reportMeetSFUMetrics(ctx)\n')
 replace("retention.go", '\tif !cfg.R2.Enabled {\n',
         '\tif !cfg.R2.Enabled || !a.centralRecordingPolicyCurrent(cfg) {\n')
 replace("main.go", '\tm.HandleFunc("GET /api/meetings/{id}/recordings/{recording}/download", a.auth(a.recordingDownload))\n',
