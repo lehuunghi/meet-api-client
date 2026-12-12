@@ -83,7 +83,10 @@ replace("../web/src/school-today.tsx",
         '        {dateControl}\n        {displayRole !== "student" && (issues.length > 0 || attention) && (')
 replace("config.go", "func loadSettings() (systemSettings, error) {", "func loadLocalSettings() (systemSettings, error) {")
 replace("config.go", "type sfuProvider struct {", 'type sfuProvider struct {\n\tMaxRooms int `json:"-"`')
-replace("sfu_budget.go", "\t\tvar used uint64\n", """\t\tif p.MaxRooms > 0 {
+replace("sfu_budget.go", "\t\tif !p.Enabled {\n\t\t\tcontinue\n\t\t}\n\t\tvar used uint64\n", """\t\tif !p.Enabled {
+			continue
+		}
+		if p.MaxRooms > 0 {
 			var active int
 			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM meeting_sfu_bindings b
 			 JOIN meetings m ON m.school_id=b.school_id AND m.id=b.meeting_id
