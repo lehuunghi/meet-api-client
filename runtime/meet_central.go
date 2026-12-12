@@ -28,10 +28,12 @@ type centralSiteConfig struct {
 	ExpiresOn   string `json:"expiresOn"`
 	Revoked     bool   `json:"revoked"`
 	SFUs        []struct {
-		AppID     string `json:"appId"`
-		AppSecret string `json:"appSecret"`
-		Weight    int    `json:"weight"`
-		Enabled   bool   `json:"enabled"`
+		AppID          string `json:"appId"`
+		AppSecret      string `json:"appSecret"`
+		Weight         int    `json:"weight"`
+		Enabled        bool   `json:"enabled"`
+		MonthlyLimitGB int    `json:"monthlyLimitGB"`
+		MaxRooms       int    `json:"maxRooms"`
 	} `json:"sfus"`
 	Recording struct {
 		Mode          string `json:"mode"`
@@ -42,8 +44,9 @@ type centralSiteConfig struct {
 			Access  string `json:"access"`
 			Secret  string `json:"secret"`
 		} `json:"storage"`
-		Recorder  *centralRecorder  `json:"recorder"`
-		Recorders []centralRecorder `json:"recorders"`
+		Recorder         *centralRecorder  `json:"recorder"`
+		Recorders        []centralRecorder `json:"recorders"`
+		RetiredRecorders []centralRecorder `json:"retiredRecorders"`
 	} `json:"recording"`
 }
 
@@ -97,7 +100,8 @@ func loadSettings() (systemSettings, error) {
 			id += "-" + digest(provider.AppID)[:20]
 		}
 		settings.SFU = append(settings.SFU, sfuProvider{ID: id, Name: provider.AppID, AppID: provider.AppID,
-			Secret: "central-managed", Weight: provider.Weight, Enabled: live && provider.Enabled})
+			Secret: "central-managed", Weight: provider.Weight, Enabled: live && provider.Enabled,
+			MonthlyLimitGB: provider.MonthlyLimitGB, MaxRooms: provider.MaxRooms})
 	}
 	settings.RecordingMode = config.Recording.Mode
 	settings.Retention = config.Recording.RetentionDays
@@ -117,12 +121,20 @@ func (config centralSiteConfig) runtimeAllowed() bool {
 	return !config.Revoked && (config.ExpiresOn == "" || today <= config.ExpiresOn)
 }
 
+func hasRetiredMeetRecorders() bool {
+	if os.Getenv("MEET_CENTRAL_URL") == "" {
+		return false
+	}
+	config, err := centralConfig()
+	return err == nil && len(config.Recording.RetiredRecorders) > 0
+}
+
 func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRecordingSettings, assign bool) cloudRecordingSettings {
 	if os.Getenv("MEET_CENTRAL_URL") == "" {
 		return primary
 	}
 	config, err := centralConfig()
-	if err != nil || len(config.Recording.Recorders) < 2 {
+	if err != nil || (len(config.Recording.Recorders) < 2 && len(config.Recording.RetiredRecorders) == 0) {
 		return primary
 	}
 	key := "meet-cloud-recorder:" + meeting
@@ -130,6 +142,9 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 	if errors.Is(err, redis.Nil) {
 		if !assign {
 			return primary
+		}
+		if len(config.Recording.Recorders) == 0 {
+			return cloudRecordingSettings{}
 		}
 		// Keep existing recorder jobs on the original endpoint when the pool is expanded.
 		origin = primary.Origin
@@ -151,7 +166,7 @@ func (a *app) meetRecorder(ctx context.Context, meeting string, primary cloudRec
 	} else if err != nil {
 		return cloudRecordingSettings{}
 	}
-	for _, node := range config.Recording.Recorders {
+	for _, node := range append(config.Recording.Recorders, config.Recording.RetiredRecorders...) {
 		if node.Origin == origin {
 			return cloudRecordingSettings{Origin: node.Origin, Site: config.ID, Token: node.Token}
 		}

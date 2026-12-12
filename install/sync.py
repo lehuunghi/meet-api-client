@@ -71,6 +71,22 @@ def installed_version():
     return value if re.fullmatch("[a-f0-9]{40}", value) else ""
 
 
+def report_sfu_metrics():
+    stamp = BASE / "sfu-metrics-reported"
+    if stamp.is_file() and time.time() - stamp.stat().st_mtime < 300:
+        return
+    try:
+        env = {**os.environ, "MYSQL_DSN_FILE": str(BASE / "mysql-dsn"),
+               "REDIS_URL": "unix:///run/meet-site-redis/redis.sock"}
+        process = subprocess.run([str(APP / "meet"), "managed-sfu-budget"], env=env,
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=8, check=True)
+        central_request("/v1/sfu-metrics", json.loads(process.stdout))
+        stamp.touch(mode=0o600)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # Metrics are independent of the cached settings and upgrade flow.
+        return
+
+
 def sync():
     previous = json.loads(target.read_text()) if target.is_file() else None
     headers = {"X-Meet-Config": "local-v1"}
@@ -110,6 +126,8 @@ def sync():
         if same_target and status.get("error"):
             report["updateError"] = status["error"]
         central_request("/v1/client-status", report)
+    if settings.get("sfus"):
+        report_sfu_metrics()
     if update and update.get("version") != version:
         wait = 120 if status.get("error") == "busy" else 1800
         if same_target and time.time() - status.get("time", 0) < wait:

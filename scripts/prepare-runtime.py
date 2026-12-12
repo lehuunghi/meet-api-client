@@ -82,6 +82,22 @@ replace("../web/src/school-today.tsx",
         '        {displayRole !== "student" && (issues.length > 0 || attention) && (',
         '        {dateControl}\n        {displayRole !== "student" && (issues.length > 0 || attention) && (')
 replace("config.go", "func loadSettings() (systemSettings, error) {", "func loadLocalSettings() (systemSettings, error) {")
+replace("config.go", "type sfuProvider struct {", 'type sfuProvider struct {\n\tMaxRooms int `json:"-"`')
+replace("sfu_budget.go", "\t\tvar used uint64\n", """\t\tif p.MaxRooms > 0 {
+			var active int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM meeting_sfu_bindings b
+			 JOIN meetings m ON m.school_id=b.school_id AND m.id=b.meeting_id
+			 WHERE b.app_id=? AND m.status IN ('live','scheduled')
+			 AND NOT EXISTS (SELECT 1 FROM meeting_breakout_rooms rr WHERE rr.school_id=m.school_id AND rr.meeting_id=m.id)`, p.AppID).Scan(&active); err != nil {
+				return nil, err
+			}
+			if active >= p.MaxRooms {
+				out[i].Enabled = false
+				continue
+			}
+		}
+		var used uint64
+""")
 replace("cloudflare.go", '\t"net/url"\n', '\t"net/url"\n\t"os"\n')
 replace("cloudflare.go", "\tres, e := a.client.Do(req)\n",
         "\tif e = meetCloudTarget(req); e != nil { return nil, e }\n"
@@ -170,6 +186,8 @@ replace("cloud_recording.go",
         "\t\t\tif !provider.ready() { return }\n"
         "\t\t\tbody, _ := json.Marshal(map[string]string{\"site\": provider.Site,")
 replace("cloud_recording.go", 'strings.TrimRight(cfg.CloudRecording.Origin, "/")', 'strings.TrimRight(provider.Origin, "/")')
+replace("cloud_recording.go", "if err != nil || !cfg.CloudRecording.ready() || !cfg.R2.Enabled || !validControlOrigin(a.origin) {",
+        "if err != nil || (!cfg.CloudRecording.ready() && !hasRetiredMeetRecorders()) || !cfg.R2.Enabled || !validControlOrigin(a.origin) {")
 replace("cloud_recording.go", '\"Bearer \"+cfg.CloudRecording.Token', '\"Bearer \"+provider.Token')
 replace("cloud_recording.go", '\tif err != nil || !cfg.CloudRecording.ready() || !cloudID.MatchString(meeting)',
         '\tprovider := a.meetRecorder(r.Context(), meeting, cfg.CloudRecording, false)\n'
