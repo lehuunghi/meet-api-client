@@ -17,5 +17,6 @@ sed -e "s|@MEET_API_ORIGIN@|$api|g" -e "s|@RELEASE_ORIGIN@|${origin%/}|g" \
     -e "s|@RELEASE_KEY@|$pub|g" -e "/^@SYNC_PY@$/r $root/install/sync.py" \
     -e "/^@BACKUP_PY@$/r $root/install/backup.py" -e "/^@BACKUP_UNITS@$/r $root/install/backup-units.sh" \
     -e "/^@UPGRADE_PY@$/r $root/install/upgrade.py" -e "/^@RESTORE_PY@$/r $root/install/restore.py" \
-    -e '/^@\(SYNC_PY\|BACKUP_PY\|BACKUP_UNITS\|UPGRADE_PY\|RESTORE_PY\)@$/d' "$root/install/aapanel.sh" > "$output/install.sh"
+    -e "/^@ATTACH_AAPANEL_SH@$/r $root/install/attach-aapanel.sh" \
+    -e '/^@\(SYNC_PY\|BACKUP_PY\|BACKUP_UNITS\|UPGRADE_PY\|RESTORE_PY\|ATTACH_AAPANEL_SH\)@$/d' "$root/install/aapanel.sh" > "$output/install.sh"
 printf '%s\n' "$output/install.sh" "$bundle" "$bundle.sig"

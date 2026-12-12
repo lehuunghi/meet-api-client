@@ -17,7 +17,8 @@ origin_pattern='^https://[a-zA-Z0-9.-]+$'
 domain_pattern='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$'
 die() { printf '%s\n' "$*" >&2; exit 1; }
 if [[ ${1:-} == --help ]]; then
-  printf '%s\n' 'Cài website Meet trên aaPanel: sudo bash install.sh --domain ten-mien' \
+  printf '%s\n' 'Gắn vào website Static có sẵn: sudo bash install.sh --domain ten-mien --attach-aapanel' \
+    'Cài với tên miền chưa có website: sudo bash install.sh --domain ten-mien' \
     'Làm mới công cụ cho VPS đã cài: sudo bash install.sh --refresh-tools'
   exit 0
 fi
@@ -34,14 +35,19 @@ dump=$db_bin/mysqldump
 exec 9>/run/lock/meet-site-install
 flock -n 9 || die 'Một lượt cài khác đang chạy.'
 
+mode=standalone
+refresh=false
 case $# in
   0) read -r -p 'Tên miền website đã trỏ về VPS: ' domain </dev/tty ;;
   1) [[ $1 == --refresh-tools && -f $base/installed && -s $base/domain && -s $base/central-origin ]] ||
-       die 'Dùng --domain ten-mien hoặc --refresh-tools cho VPS đã cài.'
+       die 'Xem cách dùng bằng --help.'
      [[ $(<"$base/central-origin") == "$api" ]] || die 'VPS sử dụng Meet API khác.'
+     refresh=true
      domain=$(<"$base/domain") ;;
-  2) [[ $1 == --domain ]] || die 'Dùng --domain ten-mien.'; domain=$2 ;;
-  *) die 'Dùng --domain ten-mien.' ;;
+  2|3) [[ $1 == --domain && (${3:-} == --attach-aapanel || $# == 2) ]] || die 'Xem cách dùng bằng --help.'
+       domain=$2
+       if [[ $# == 3 ]]; then mode=aapanel; fi ;;
+  *) die 'Xem cách dùng bằng --help.' ;;
 esac
 domain=${domain,,}
 [[ ${#domain} -le 253 && $domain =~ $domain_pattern ]] || die 'Tên miền không hợp lệ.'
@@ -49,15 +55,31 @@ vhost="$vhost_dir/meet-site-$domain.conf"
 vhost_marker="# Meet API Client: $domain"
 [[ ! -L $vhost ]] || die 'Cấu hình Nginx đích là liên kết tượng trưng.'
 [[ ! -e $base/domain || $(<"$base/domain") == "$domain" ]] || die 'VPS đã có website Meet với tên miền khác.'
-[[ ${1:-} == --refresh-tools || ! -e $base/installed ]] ||
+[[ $refresh == true || ! -e $base/installed ]] ||
   die 'Website đã được cài. Dùng chức năng cập nhật trong Meet API.'
 getent ahosts "$domain" >/dev/null || die 'Tên miền chưa phân giải được DNS.'
 
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
+attached=false
+keep_tmp=false
+proof_file=
+cleanup() {
+  local result=$?
+  if [[ -n $proof_file ]]; then rm -f -- "$proof_file"; fi
+  if [[ $attached == true && $result != 0 ]]; then rollback_aapanel; fi
+  if [[ $keep_tmp == false ]]; then rm -rf -- "$tmp"; fi
+  return "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 "$nginx" -T >"$tmp/nginx.txt" 2>&1 || die 'Cấu hình Nginx hiện tại không hợp lệ.'
 [[ ! -e $vhost || $(head -n1 "$vhost") == "$vhost_marker" ]] || die 'Tệp Nginx đích đã có cấu hình khác.'
-if [[ ! -e $vhost ]] && awk -v domain="$domain" '
+@ATTACH_AAPANEL_SH@
+if [[ $refresh == false && $mode == aapanel ]]; then
+  [[ ! -e $vhost ]] || die 'Tên miền đang dùng cấu hình Meet kiểu cũ.'
+  prepare_aapanel
+elif [[ $refresh == false && ! -e $vhost ]] && awk -v domain="$domain" '
   { sub(/#.*/, "") }
   /(^|[[:space:]])server_name[[:space:]]/ { names=1 }
   names {
@@ -67,7 +89,7 @@ if [[ ! -e $vhost ]] && awk -v domain="$domain" '
   }
   END { exit !found }
 ' "$tmp/nginx.txt"; then
-  die 'Tên miền đã có cấu hình Nginx. Chọn tên miền chưa dùng hoặc chuyển cấu hình cũ sau khi đã sao lưu.'
+  die 'Tên miền đã có cấu hình Nginx. Với website Static mới trong aaPanel, dùng thêm --attach-aapanel.'
 fi
 install_backup() {
   cat >"$tmp/backup.py" <<'PY'
@@ -119,7 +141,7 @@ UNIT
   systemctl daemon-reload
 }
 
-if [[ ${1:-} == --refresh-tools ]]; then
+if [[ $refresh == true ]]; then
   install_updates
   install_backup
   systemctl start meet-site-sync.service
@@ -129,9 +151,10 @@ fi
 
 redis=/usr/bin/redis-server
 packages=()
-for pair in curl:curl certbot:certbot openssl:openssl python3:python3 age:age; do
+for pair in curl:curl openssl:openssl python3:python3 age:age; do
   command -v "${pair%%:*}" >/dev/null || packages+=("${pair#*:}")
 done
+if [[ $mode == standalone ]] && ! command -v certbot >/dev/null; then packages+=(certbot); fi
 [[ -s /etc/ssl/certs/ca-certificates.crt ]] || packages+=(ca-certificates)
 [[ -x $redis || -x /usr/bin/redis-check-rdb ]] || packages+=(redis-tools)
 export DEBIAN_FRONTEND=noninteractive
@@ -297,6 +320,43 @@ ReadWritePaths=$data/config
 WantedBy=multi-user.target
 UNIT
 
+write_routes() {
+  cat <<NGINX
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options SAMEORIGIN always;
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
+  location = /.well-known/meet-api-enrollment {
+    root $docroot;
+    default_type text/plain;
+    add_header Cache-Control "no-store";
+    try_files \$uri =404;
+  }
+  location ^~ /api/ {
+    client_max_body_size 32m;
+    proxy_pass http://127.0.0.1:18080;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+    proxy_read_timeout 3600;
+  }
+  location = / {
+    proxy_pass http://127.0.0.1:18080/website;
+    proxy_set_header Host \$host;
+    proxy_intercept_errors on;
+    error_page 418 =200 /index.html;
+  }
+  location ~ ^/(khoa-hoc/|bai-giang/|chinh-sach/|bai-viet/|sitemap\.xml$|robots\.txt$) {
+    proxy_pass http://127.0.0.1:18080;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+  }
+NGINX
+}
+
 write_vhost() {
   local http_ipv6= tls_ipv6=
   if [[ -s /proc/net/if_inet6 ]]; then
@@ -316,7 +376,8 @@ server {
 }
 NGINX
   if [[ $1 = tls ]]; then
-    cat >>"$tmp/vhost" <<NGINX
+    {
+      cat <<NGINX
 server {
   listen 443 ssl;
   $tls_ipv6
@@ -324,41 +385,13 @@ server {
   ssl_certificate /etc/letsencrypt/live/$domain/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/$domain/privkey.pem;
   root $app/web;
-  client_max_body_size 32m;
-  add_header X-Content-Type-Options nosniff always;
-  add_header X-Frame-Options SAMEORIGIN always;
-  add_header Referrer-Policy strict-origin-when-cross-origin always;
-  location = /.well-known/meet-api-enrollment {
-    root $docroot;
-    default_type text/plain;
-    add_header Cache-Control "no-store";
-    try_files \$uri =404;
-  }
-  location /api/ {
-    proxy_pass http://127.0.0.1:18080;
-    proxy_http_version 1.1;
-    proxy_set_header Host \$host;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header Upgrade \$http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_buffering off;
-    proxy_read_timeout 3600;
-  }
-  location = / {
-    proxy_pass http://127.0.0.1:18080/website;
-    proxy_set_header Host \$host;
-    proxy_intercept_errors on;
-    error_page 418 =200 /index.html;
-  }
-  location ~ ^/(khoa-hoc/|bai-giang/|chinh-sach/|bai-viet/|sitemap\.xml$|robots\.txt$) {
-    proxy_pass http://127.0.0.1:18080;
-    proxy_set_header Host \$host;
-    proxy_set_header X-Forwarded-Proto https;
-  }
-  location / { try_files \$uri \$uri/ /index.html; }
+NGINX
+      write_routes
+      cat <<'NGINX'
+  location / { try_files $uri $uri/ /index.html; }
 }
 NGINX
+    } >>"$tmp/vhost"
   fi
   install -m 0644 "$tmp/vhost" "$vhost.new"
   mv -fT "$vhost.new" "$vhost"
@@ -371,24 +404,33 @@ NGINX
   fi
 }
 
-if [[ ! -s /etc/letsencrypt/live/$domain/fullchain.pem || ! -s /etc/letsencrypt/live/$domain/privkey.pem ]] ||
-   ! openssl x509 -checkend 86400 -noout -in "/etc/letsencrypt/live/$domain/fullchain.pem" >/dev/null; then
-  write_vhost http
-  certbot certonly --webroot -w "$docroot" -d "$domain" --cert-name "$domain" \
-    --agree-tos --register-unsafely-without-email --non-interactive --keep-until-expiring
-fi
-write_vhost tls
-install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
-cat >/etc/letsencrypt/renewal-hooks/deploy/meet-site-reload <<'HOOK'
+if [[ $mode == aapanel ]]; then
+  attach_aapanel
+else
+  if [[ ! -s /etc/letsencrypt/live/$domain/fullchain.pem || ! -s /etc/letsencrypt/live/$domain/privkey.pem ]] ||
+     ! openssl x509 -checkend 86400 -noout -in "/etc/letsencrypt/live/$domain/fullchain.pem" >/dev/null; then
+    write_vhost http
+    certbot certonly --webroot -w "$docroot" -d "$domain" --cert-name "$domain" \
+      --agree-tos --register-unsafely-without-email --non-interactive --keep-until-expiring
+  fi
+  write_vhost tls
+  install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+  cat >/etc/letsencrypt/renewal-hooks/deploy/meet-site-reload <<'HOOK'
 #!/bin/sh
 /www/server/nginx/sbin/nginx -t && /www/server/nginx/sbin/nginx -s reload
 HOOK
-chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/meet-site-reload
+  chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/meet-site-reload
+fi
 
 # The proof is public, while its preimage remains on this VPS.
 sha256sum < <(tr -d '\n' <"$base/central-token") | cut -d' ' -f1 >"$tmp/proof"
-install -m 0644 "$tmp/proof" "$docroot/.well-known/meet-api-enrollment"
-trap 'rm -f -- "$docroot/.well-known/meet-api-enrollment"; rm -rf -- "$tmp"' EXIT
+proof_file="$docroot/.well-known/meet-api-enrollment"
+install -m 0644 "$tmp/proof" "$proof_file"
+if [[ $mode == aapanel ]]; then
+  curl --noproxy '*' --fail --silent --show-error --max-time 12 \
+    --resolve "$domain:443:127.0.0.1" "https://$domain/.well-known/meet-api-enrollment" -o "$tmp/proof-served"
+  cmp -s "$tmp/proof" "$tmp/proof-served" || die 'Nginx không phục vụ đúng mã xác minh tên miền.'
+fi
 python3 - "$api" "$domain" "$base" <<'PY'
 import json, pathlib, re, sys, urllib.request
 from urllib.error import HTTPError
@@ -424,7 +466,8 @@ if site.get("domain") != domain or not re.fullmatch("[a-f0-9]{32}", site.get("id
     raise SystemExit("Meet API trả về website không hợp lệ.")
 (base / "central-id").write_text(site["id"] + "\n")
 PY
-rm -f "$docroot/.well-known/meet-api-enrollment"
+rm -f -- "$proof_file"
+proof_file=
 
 install_updates
 python3 "$app/sync.py"
@@ -452,8 +495,9 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now meet-site-redis meet-site meet-site-sync.timer
+site_curl=(curl --noproxy '*' --max-time 5 --fail --silent --show-error --resolve "$domain:443:127.0.0.1")
 for _ in {1..35}; do
-  if curl --max-time 5 --fail --silent --resolve "$domain:443:127.0.0.1" "https://$domain/api/health" >"$tmp/health.json" &&
+  if "${site_curl[@]}" "https://$domain/api/health" >"$tmp/health.json" 2>/dev/null &&
      python3 - "$tmp/health.json" "$version" <<'PY'
 import json, pathlib, sys
 
@@ -461,6 +505,14 @@ health = json.loads(pathlib.Path(sys.argv[1]).read_text())
 sys.exit(not (health.get("status") == "ok" and health.get("commit") == sys.argv[2]))
 PY
   then
+    if [[ $mode == aapanel ]]; then
+      "${site_curl[@]}" "https://$domain/setup" -o "$tmp/setup.html"
+      cmp -s "$tmp/setup.html" "$app/web/index.html" || die 'Quy tắc aaPanel chưa phục vụ đúng trang khởi tạo Meet.'
+      asset=$(sed -nE 's/.*src="(\/assets\/[^"]+\.js)".*/\1/p' "$tmp/setup.html" | head -n1)
+      [[ -n $asset ]] || die 'Không tìm thấy nội dung giao diện Meet trong trang khởi tạo.'
+      "${site_curl[@]}" "https://$domain$asset" -o "$tmp/web-asset"
+      cmp -s "$tmp/web-asset" "$app/web$asset" || die 'Quy tắc aaPanel chưa phục vụ đúng tệp giao diện Meet.'
+    fi
     install_backup
     touch "$base/installed"
     printf '\nWebsite: https://%s\nKhởi tạo quản trị: https://%s/setup\n' "$domain" "$domain"

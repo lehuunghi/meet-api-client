@@ -4,12 +4,12 @@ Bộ cài website Trường học trên VPS riêng. Website chạy lõi Go, lưu
 
 ## Cài đặt
 
-1. Tại **Meet API → Thêm website**, đăng ký tên miền của trường và cấu hình Live cần dùng.
-2. Trỏ tên miền về VPS. Cổng 80 và 443 cần truy cập được từ Internet để cấp chứng chỉ và xác minh tên miền. Chọn tên miền chưa có cấu hình Nginx. Nếu Cloudflare đang bật proxy và chặn xác minh HTTP, chuyển bản ghi sang **DNS only** trong lúc cài.
-3. Mở **aaPanel → Terminal**, đổi `truong1.tn.edu.vn` thành tên miền đã đăng ký, rồi chạy một dòng sau.
+1. Trỏ DNS về VPS. Trong **aaPanel → Website → Add site**, tạo website **Static** với tên website trùng tên miền, giữ thư mục riêng sẵn có của một site mới và để trống cấu hình URL Rewrite. Chọn không tạo FTP hoặc database. Bật SSL hợp lệ cho tên miền trong aaPanel. Cổng 80 và 443 cần truy cập được từ Internet.
+2. Tại **Meet API → Thêm website**, đăng ký cùng tên miền và cấu hình Live cần dùng.
+3. Mở **aaPanel → Terminal**, đổi `truong.example.org` thành tên miền đã đăng ký, rồi chạy một dòng sau.
 
 ```bash
-curl -fSL --proto '=https' --proto-redir '=https' https://github.com/lehuunghi/meet-api-client/releases/latest/download/install.sh -o meet-client-install.sh && sudo bash meet-client-install.sh --domain truong1.tn.edu.vn
+curl -fSL --proto '=https' --proto-redir '=https' https://github.com/lehuunghi/meet-api-client/releases/latest/download/install.sh -o meet-client-install.sh && sudo bash meet-client-install.sh --domain truong.example.org --attach-aapanel
 ```
 
 Nếu Terminal đang chạy bằng tài khoản root, có thể bỏ `sudo`. Khi MySQL yêu cầu xác thực, nhập mật khẩu root MySQL từ aaPanel khi bộ cài hỏi. Mật khẩu root chỉ dùng để tạo database và không được lưu vào cấu hình website.
@@ -18,12 +18,14 @@ Nếu Terminal đang chạy bằng tài khoản root, có thể bỏ `sudo`. Khi
 
 Bộ cài tải gói đã ký, dùng lại Nginx và MySQL/MariaDB của aaPanel, tạo cơ sở dữ liệu riêng và khởi động website qua systemd. Redis của website chỉ nghe trên socket riêng. Nếu chưa có sẵn chương trình Redis, bộ cài dùng gói `redis-tools` của Ubuntu, không tạo thêm dịch vụ Redis dùng cổng công khai. Máy ghi là tùy chọn cấu hình trên Meet API.
 
-Tên miền đã có website sẽ được báo trùng. Bộ cài không ghi đè vhost hiện hữu hoặc nhận quyền sử dụng database cùng tên đã tồn tại. Với domain đang phục vụ website khác, dùng tên miền mới hoặc dời cấu hình cũ có sao lưu rồi mới cài.
+Chế độ `--attach-aapanel` dùng tệp URL Rewrite của riêng website để gắn các đường dẫn Meet. SSL, gia hạn chứng chỉ, nhật ký web và thao tác tạm dừng website tiếp tục quản lý trong aaPanel. Giữ lại quy tắc Meet trong **URL Rewrite**. Nếu một lượt cài gặp lỗi sau khi gắn cấu hình, bộ cài phục hồi quy tắc ban đầu để có thể chạy lại. Nếu tên miền đã có nội dung riêng, dùng một website Static mới để cài.
+
+Với tên miền đã trỏ về VPS và chưa có website trong aaPanel, có thể chạy lệnh trên chỉ với `--domain truong.example.org`. Bộ cài tạo cấu hình Nginx và cấp SSL bằng Certbot theo cách cài trước đây. Website kiểu này có thể chưa xuất hiện trong danh sách Website của aaPanel.
 
 ## Theo dõi, sao lưu và cập nhật
 
 - Xem trạng thái với `systemctl status meet-site` và nhật ký với `journalctl -u meet-site -n 80`.
-- Vhost của website nằm tại `/www/server/panel/vhost/nginx/meet-site-<tên-miền>.conf`. Nginx vẫn do aaPanel quản lý. Giao diện Website của aaPanel có thể không liệt kê vhost do bộ cài tạo.
+- Sau khi gắn, xem tên miền, SSL và nhật ký HTTP ở **aaPanel → Website**. Lõi Go ở `/opt/meet-site` và database `meet_site` được quản lý riêng. Khi gỡ website, thao tác xóa trong aaPanel chỉ xử lý website do panel quản lý. Sao lưu và thu hồi kết nối Meet API trước khi gỡ dịch vụ, tệp ứng dụng và database riêng trên VPS.
 - Trong Meet API, cấu hình **Cloudflare SFU**, **Máy ghi và R2 video** và **Sao lưu R2** ở chi tiết website. Vì dữ liệu MySQL nằm trên VPS, dịch vụ sao lưu của VPS đóng gói, mã hóa và gửi dữ liệu lên R2 theo lịch của Meet API. Lưu bản sao khóa `/etc/meet-site/backup-identity.age` riêng để giải mã.
 - Trong Meet API, khai báo commit 40 ký tự và URL `install.sh` **của bản phát hành cụ thể**. Sau đó chọn **Cập nhật phiên bản mới nhất** ở website cần nâng cấp. Client xác minh chữ ký, sao lưu SQL và đợi kết thúc buổi Live.
 - Với VPS đã cài bản cũ, tải `install.sh` của bản mới và chạy một lần `sudo bash install.sh --refresh-tools` để nhận công cụ phục hồi. Khóa giải mã hiện có vẫn dùng được.

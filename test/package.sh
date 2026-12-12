@@ -18,9 +18,10 @@ bash scripts/package-release.sh "$work" https://meet.a.org.vn "$updates/v0.1.0" 
 bash -n "$work/install.sh"
 test "$(grep -c 'User-Agent.*Meet-API-Client/1.0' "$work/install.sh")" = 3
 bash "$work/install.sh" --help | grep -- --domain
+bash "$work/install.sh" --help | grep -- --attach-aapanel
 grep -Fx "update_origin='$updates'" "$work/install.sh"
 grep -Fx "releases='$updates/v0.1.0'" "$work/install.sh"
-if grep -Eq '^@(SYNC_PY|BACKUP_PY|BACKUP_UNITS|UPGRADE_PY|RESTORE_PY)@$' "$work/install.sh"; then
+if grep -Eq '^@(SYNC_PY|BACKUP_PY|BACKUP_UNITS|UPGRADE_PY|RESTORE_PY|ATTACH_AAPANEL_SH)@$' "$work/install.sh"; then
   exit 1
 fi
 openssl dgst -sha256 -verify "$work/key.pub" -signature "$work/$bundle.sig" "$work/$bundle"
