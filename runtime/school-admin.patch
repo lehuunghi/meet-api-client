@@ -1,0 +1,604 @@
+diff --git a/runtime/apps/api/accounts.go b/runtime/apps/api/accounts.go
+index 22b0cf5..21dd710 100644
+--- a/runtime/apps/api/accounts.go
++++ b/runtime/apps/api/accounts.go
+@@ -116,7 +116,7 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
+ 		problem(w, 403, "Chưa được cấp quyền xem tài khoản")
+ 		return
+ 	}
+-	if academyPeopleRequest(r) && r.URL.Query().Get("paged") == "1" {
++	if (academyPeopleRequest(r) || staffOnly) && r.URL.Query().Get("paged") == "1" {
+ 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+ 		page = max(0, min(page, 20000))
+ 		search := strings.TrimSpace(r.URL.Query().Get("q"))
+@@ -137,11 +137,12 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
+ 			COALESCE(ar.work_role,u.role) AS work_role,COUNT(*) OVER() AS total_count
+ 			FROM users u LEFT JOIN user_controls c ON c.user_id=u.id
+ 			LEFT JOIN academy_account_roles ar ON ar.school_id=u.school_id AND ar.user_id=u.id
+-			WHERE u.school_id=? AND (?='' OR `+academyVietnameseLike("u.name")+` OR LOCATE(?,u.email)>0 OR LOCATE(?,u.short_id)>0 OR u.student_code=? OR u.id=?)
++			WHERE u.school_id=? AND (?=FALSE OR u.role<>'student')
++			AND (?='' OR `+academyVietnameseLike("u.name")+` OR LOCATE(?,u.email)>0 OR LOCATE(?,u.short_id)>0 OR u.student_code=? OR u.id=?)
+ 			AND (?='' OR u.id=?)
+ 			AND (?='' OR `+workRole+`=?) AND (?='' OR `+accountState+`=?)
+ 			AND NOT EXISTS(SELECT 1 FROM account_deletions d WHERE d.school_id=u.school_id AND d.user_id=u.id)
+-			ORDER BY u.role,u.name,u.id LIMIT 51 OFFSET ?`, actor.School, search, academyVietnamesePattern(search), search, search, search, search, id, id, role, role, state, state, page*50)
++			ORDER BY u.role,u.name,u.id LIMIT 51 OFFSET ?`, actor.School, staffOnly, search, academyVietnamesePattern(search), search, search, search, search, id, id, role, role, state, state, page*50)
+ 		if err != nil {
+ 			problem(w, 503, "Chưa tải được danh sách tài khoản.")
+ 			return
+diff --git a/runtime/apps/api/school_administration_test.go b/runtime/apps/api/school_administration_test.go
+index d8744f6..7a5e719 100644
+--- a/runtime/apps/api/school_administration_test.go
++++ b/runtime/apps/api/school_administration_test.go
+@@ -185,6 +185,13 @@ func TestSchoolAdministrationIntegration(t *testing.T) {
+ 			t.Fatal("student leaked into staff directory")
+ 		}
+ 	}
++	staff := list("/api/accounts?staff=1&paged=1&work_role=teacher&state=active&q="+userID(teacher)[:8], administrator)
++	if len(staff) != 1 || staff[0]["id"] != userID(teacher) {
++		t.Fatalf("unexpected staff search result: %v", staff)
++	}
++	if staff = list("/api/accounts?staff=1&paged=1&page=1&work_role=teacher", administrator); len(staff) != 0 {
++		t.Fatalf("staff directory ignored pagination: %v", staff)
++	}
+ 	exec("DELETE FROM enrollments WHERE school_id=? AND class_id=? AND user_id=?", school, cl, userID(managedStudent))
+ 	for _, c := range []*http.Cookie{student, teacher, limited} {
+ 		must(request("POST", "/api/school/settings/website", map[string]any{"brand": map[string]string{"name": "Forbidden"}, "revision": 0}, c), 403)
+@@ -202,6 +209,30 @@ func TestSchoolAdministrationIntegration(t *testing.T) {
+ 	if object(pub)["brand"].(map[string]any)["theme"] != "enterprise" {
+ 		t.Fatal("school default theme not published")
+ 	}
++	const appearance = "/api/school/settings/admin-appearance"
++	prefs := schoolPreferences{Revision: 1, Brand: schoolBrand{AdminColors: &meetAdminColors{Sidebar: "#183627", Sections: map[string]string{"accounts": "#334455"}}}}
++	must(request("POST", appearance, prefs, limited), 403)
++	invalid := prefs
++	invalid.Brand.AdminColors = &meetAdminColors{Primary: "#000000;background:white"}
++	must(request("POST", appearance, invalid, administrator), 400)
++	must(request("POST", appearance, prefs, administrator), 200)
++	must(request("POST", appearance, prefs, administrator), 409)
++	branding["revision"] = 2
++	must(request("POST", "/api/school/settings/website", branding, administrator), 200)
++	appearanceResult := request("GET", appearance, nil, administrator)
++	must(appearanceResult, 200)
++	if !strings.Contains(appearanceResult.Body.String(), `"accounts":"#334455"`) {
++		t.Fatal("saving website information dropped the administrator colors")
++	}
++	if strings.Contains(request("GET", appearance, nil, outside).Body.String(), "#334455") {
++		t.Fatal("another school can read this school's color settings")
++	}
++	prefs.Revision = 3
++	prefs.Brand.AdminColors = nil
++	must(request("POST", appearance, prefs, administrator), 200)
++	if strings.Contains(request("GET", appearance, nil, administrator).Body.String(), "admin_colors") {
++		t.Fatal("reset did not remove the administrator color overrides")
++	}
+ 	must(request("GET", "/api/school/appearance", nil, nil), 401)
+ 	for i, c := range []*http.Cookie{administrator, teacher, student} {
+ 		theme := []string{"compact", "enterprise", "classroom"}[i]
+diff --git a/runtime/apps/api/school_settings.go b/runtime/apps/api/school_settings.go
+index 848ec39..2e2375e 100644
+--- a/runtime/apps/api/school_settings.go
++++ b/runtime/apps/api/school_settings.go
+@@ -18,14 +18,15 @@ import (
+ var schoolTextSlots = regexp.MustCompile(`%[ds]`)
+ 
+ type schoolBrand struct {
+-	Name       string `json:"name"`
+-	Short      string `json:"short_name"`
+-	Contact    string `json:"contact"`
+-	Footer     string `json:"footer"`
+-	Logo       string `json:"logo"`
+-	Favicon    string `json:"favicon"`
+-	Theme      string `json:"theme"`
+-	RoleThemes bool   `json:"role_themes"`
++	Name        string           `json:"name"`
++	Short       string           `json:"short_name"`
++	Contact     string           `json:"contact"`
++	Footer      string           `json:"footer"`
++	Logo        string           `json:"logo"`
++	Favicon     string           `json:"favicon"`
++	Theme       string           `json:"theme"`
++	RoleThemes  bool             `json:"role_themes"`
++	AdminColors *meetAdminColors `json:"admin_colors,omitempty"`
+ }
+ type schoolPreferences struct {
+ 	Brand    schoolBrand       `json:"brand"`
+@@ -85,7 +86,7 @@ func validSchoolImage(value string) bool {
+ }
+ func (a *app) schoolSettings(w http.ResponseWriter, r *http.Request) {
+ 	section := r.PathValue("section")
+-	permission := map[string]string{"website": "website", "language": "language", "smtp": "email"}[section]
++	permission := map[string]string{"website": "website", "admin-appearance": "website", "language": "language", "smtp": "email"}[section]
+ 	if permission == "" {
+ 		problem(w, 404, "Không tìm thấy mục cài đặt")
+ 		return
+@@ -107,7 +108,14 @@ func (a *app) schoolSettings(w http.ResponseWriter, r *http.Request) {
+ 	if !decode(w, r, &in, 2<<20) {
+ 		return
+ 	}
+-	if section == "website" {
++	switch section {
++	case "admin-appearance":
++		if !in.Brand.AdminColors.valid() {
++			problem(w, 400, "Màu giao diện không hợp lệ")
++			return
++		}
++		p.Brand.AdminColors = in.Brand.AdminColors
++	case "website":
+ 		b := in.Brand
+ 		if b.Theme == "" {
+ 			b.Theme = p.Brand.Theme
+@@ -121,8 +129,9 @@ func (a *app) schoolSettings(w http.ResponseWriter, r *http.Request) {
+ 			problem(w, 400, "Kiểm tra tên website và ảnh PNG/JPEG tối đa 512 KB, 2048 × 2048")
+ 			return
+ 		}
++		b.AdminColors = p.Brand.AdminColors
+ 		p.Brand = b
+-	} else {
++	default:
+ 		for _, dict := range []map[string]string{in.VI, in.EN} {
+ 			if len(dict) > 10000 {
+ 				problem(w, 400, "Quá nhiều bản dịch")
+diff --git a/runtime/apps/web/src/accounts.tsx b/runtime/apps/web/src/accounts.tsx
+index 85c4b53..d76cee1 100644
+--- a/runtime/apps/web/src/accounts.tsx
++++ b/runtime/apps/web/src/accounts.tsx
+@@ -1,7 +1,7 @@
+ import {useUnsavedState} from "./form-guard";
+ import {useSchoolQuery,isSchoolPath} from "./school-route";
+ import { vnDateTime } from "./date-format";
+-import { useEffect, useState, useRef } from "react";
++import { Fragment, useEffect, useState, useRef } from "react";
+ import { api, ApiError } from "./api";
+ import { AcademyDevicePolicy } from "./academy-device-policy";
+ import { AcademyPermissions, academyAccountMessages, academyAccountNote, academyMaterialActions } from "./academy-account-permissions";
+@@ -117,15 +117,17 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+   } | null>(null);
+   const [schoolPage,setSchoolPage]=useSchoolQuery("tai-khoan-trang",0,isSchoolPath(location.pathname));
+   const [schoolSearch,setSchoolSearch]=useState("");
++  const [schoolRole,setSchoolRole]=useState("");
++  const [schoolState,setSchoolState]=useState("");
+   const directory=new URLSearchParams(directorySearch);
+   const rawPage=directory.get("page")||"";
+   const directoryPage=/^\d{1,5}$/.test(rawPage)&&Number(rawPage)<=20000?Number(rawPage):0;
+   const page=academy?directoryPage:schoolPage;
+   const search=academy?(directory.get("q")||"").slice(0,190):schoolSearch;
+   const rawRole=directory.get("work_role")||"";
+-  const workRole=academy&&academyRoles.some(([id])=>id===rawRole)?rawRole:"";
++  const workRole=school?schoolRole:academy&&academyRoles.some(([id])=>id===rawRole)?rawRole:"";
+   const rawState=directory.get("state")||"";
+-  const stateFilter=academy&&["active","suspended","disabled"].includes(rawState)?rawState:"";
++  const stateFilter=school?schoolState:academy&&["active","suspended","disabled"].includes(rawState)?rawState:"";
+   const [total,setTotal]=useState(0),[next,setNext]=useState(false);
+   const directoryKey=JSON.stringify([page,search,workRole,stateFilter]);
+   const [loadedDirectory,setLoadedDirectory]=useState("");
+@@ -172,8 +174,8 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+     if(academy)setDirectoryError("");
+     try {
+       const query=new URLSearchParams({paged:"1",page:String(page),q:search,...(school?{staff:"1"}:{})});
+-      if(academy&&workRole)query.set("work_role",workRole);
+-      if(academy&&stateFilter)query.set("state",stateFilter);
++      if(workRole)query.set("work_role",workRole);
++      if(stateFilter)query.set("state",stateFilter);
+       const timeout=academy?AbortSignal.timeout(8000):undefined;
+       const requestSignal=signal&&timeout?AbortSignal.any([signal,timeout]):timeout??signal;
+       const result=await api<AccountRow[]>(accountPath+"?"+query,undefined,"GET",requestSignal);
+@@ -230,6 +232,10 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+       });
+       if (!academy) {
+         await load();
++        if (school) {
++          setExpandedAccounts(new Set());
++          setSessionNotice("Đã lưu thay đổi.");
++        }
+         return;
+       }
+       const keep = rows.filter(other=>other!==row && isDraft(other));
+@@ -277,7 +283,8 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+       id: "", key: crypto.randomUUID(), role: "admin", work_role: "admin",
+       name: "", email: "", password: "", state: "active", permissions: [],
+     };
+-    setRows(rows => academy ? [row, ...rows] : [...rows, row]);
++    if (school) setExpandedAccounts(new Set());
++    setRows(rows => academy || school ? [row, ...rows] : [...rows, row]);
+   }
+   function changePermission(index: number, id: string, checked: boolean) {
+     setRows(rows => rows.map((row,i) => i === index ? {
+@@ -285,8 +292,30 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+       permissions: checked ? [...(row.permissions ?? []), id] : row.permissions?.filter(permission => permission !== id) ?? [],
+     } : row));
+   }
++  const createAccount = <button
++    className={school ? "school-staff-add" : "secondary"}
++    disabled={busy || loading || !allowed("create") || !directoryReady || school && dirty}
++    onClick={addAccount}
++  >
++    {academy ? "+ Thêm tài khoản" : "+ Thêm quản trị viên"}
++  </button>;
++  const directoryActions = <>
++    {directoryReady&&!directoryError&&<span>{total} tài khoản phù hợp · Trang {page+1}</span>}
++    {(!school||page>0||next)&&<div className="account-directory-pagination">
++      <button className="secondary" disabled={!page||busy||dirty||loading} onClick={()=>changePage(page-1)}>Trang trước</button>
++      <button className="secondary" disabled={!directoryReady||!!directoryError||!next||busy||dirty||loading} onClick={()=>changePage(page+1)}>Trang sau</button>
++    </div>}
++    {(academy||school)&&(search||workRole||stateFilter||page>0)&&<button type="button" className="secondary" disabled={busy||dirty}
++      onClick={()=>{
++        if(academy)changeDirectory({q:"",work_role:"",state:"",page:""});
++        else{setSchoolSearch("");setSchoolRole("");setSchoolState("");setSchoolPage(0)}
++      }}>Xóa bộ lọc</button>}
++    <button className="secondary" disabled={busy||loading} onClick={()=>{if(!dirty||window.confirm("Bỏ các thay đổi chưa lưu?")){setError("");setSessionNotice("");void load().catch(e=>setError(e.message))}}}>Tải lại / bỏ thay đổi tài khoản</button>
++    {dirty&&<small>Lưu hoặc bỏ thay đổi trước khi tìm kiếm/chuyển trang.</small>}
++  </>;
++  const schoolAccountNote = "Quản trị gốc được bảo vệ. Vô hiệu hóa hoặc tạm ngưng sẽ chấm dứt quyền truy cập của tài khoản. Mỗi lần đăng nhập mới sẽ thoát phiên đăng nhập cũ.";
+   return (
+-    <section className={academy?"section va-accounts":"section"}>
++    <section className={academy?"section va-accounts":school?"section school-staff-directory":"section"}>
+       <h2>Tài khoản và phân quyền</h2>{school&&<p>Quản lý quản trị và giáo viên. Tài khoản học sinh được sửa trong Học sinh theo lớp.</p>}
+       {academy&&granted==null&&<AcademyDevicePolicy demo={demo}/>}
+       {!demo&&<div className="account-directory">
+@@ -294,30 +323,26 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+           if(academy)changeDirectory({q:e.currentTarget.value,page:""},true);
+           else{setSchoolSearch(e.currentTarget.value);setSchoolPage(0)}
+         }} maxLength={190} disabled={busy||dirty}/></label>
+-        {academy&&<>
+-          <label>Lọc loại tài khoản<select value={workRole} disabled={busy||dirty} onChange={e=>changeDirectory({work_role:e.currentTarget.value,page:""})}>
+-            <option value="">Tất cả loại tài khoản</option>
+-            {academyRoles.map(([id,label])=><option key={id} value={id}>{label}</option>)}
++        {(academy||school)&&<>
++          <label>Lọc loại tài khoản<select value={workRole} disabled={busy||dirty} onChange={e=>{
++            if(academy)changeDirectory({work_role:e.currentTarget.value,page:""});
++            else{setSchoolRole(e.currentTarget.value);setSchoolPage(0)}
++          }}>
++            <option value="">{school?"Tất cả":"Tất cả loại tài khoản"}</option>
++            {academyRoles.filter(([id])=>!school||id==="admin"||id==="teacher").map(([id,label])=><option key={id} value={id}>{label}</option>)}
+           </select></label>
+-          <label>Lọc trạng thái tài khoản<select value={stateFilter} disabled={busy||dirty} onChange={e=>changeDirectory({state:e.currentTarget.value,page:""})}>
+-            <option value="">Tất cả trạng thái</option>
++          <label>Lọc trạng thái tài khoản<select value={stateFilter} disabled={busy||dirty} onChange={e=>{
++            if(academy)changeDirectory({state:e.currentTarget.value,page:""});
++            else{setSchoolState(e.currentTarget.value);setSchoolPage(0)}
++          }}>
++            <option value="">{school?"Tất cả":"Tất cả trạng thái"}</option>
+             <option value="active">Hoạt động</option><option value="suspended">Tạm ngừng</option><option value="disabled">Vô hiệu hóa</option>
+           </select></label>
+         </>}
+-        {directoryReady&&!directoryError&&<span>{total} tài khoản phù hợp · Trang {page+1}</span>}
+-        <div className="account-directory-pagination">
+-          <button className="secondary" disabled={!page||busy||dirty||loading} onClick={()=>changePage(page-1)}>Trang trước</button>
+-          <button className="secondary" disabled={!directoryReady||!!directoryError||!next||busy||dirty||loading} onClick={()=>changePage(page+1)}>Trang sau</button>
+-        </div>
+-        {/* VAedu only */ academy&&(search||workRole||stateFilter||page>0)&&<button type="button" className="secondary" disabled={busy||dirty}
+-          onClick={()=>changeDirectory({q:"",work_role:"",state:"",page:""})}>Xóa bộ lọc</button>}
+-        <button className="secondary" disabled={busy||loading} onClick={()=>{if(!dirty||window.confirm("Bỏ các thay đổi chưa lưu?")){setError("");setSessionNotice("");void load().catch(e=>setError(e.message))}}}>Tải lại / bỏ thay đổi tài khoản</button>
+-        {dirty&&<small>Lưu hoặc bỏ thay đổi trước khi tìm kiếm/chuyển trang.</small>}
++        {school&&createAccount}
++        {!school&&directoryActions}
+       </div>}
+-      <p>
+-        {academy ? academyAccountNote :
+-          "Quản trị gốc được bảo vệ. Vô hiệu hóa hoặc tạm ngưng sẽ chấm dứt quyền truy cập của tài khoản. Mỗi lần đăng nhập mới sẽ thoát phiên đăng nhập cũ."}
+-      </p>
++      {!school&&<p>{academy ? academyAccountNote : schoolAccountNote}</p>}
+       {error && (
+         <p className="error" role="alert">
+           {error}
+@@ -347,24 +372,22 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+           </button>
+         </div>
+       )}
+-      <button
+-        className="secondary"
+-        disabled={busy || loading || !allowed("create") || !directoryReady}
+-        onClick={addAccount}
+-      >
+-        {academy ? "+ Thêm tài khoản" : "+ Thêm quản trị viên"}
+-      </button>
++      {(!school||demo)&&createAccount}
++      {school&&loading&&<p role="status">Đang tải danh sách tài khoản…</p>}
++      {school&&!loading&&!error&&!rows.length&&<p role="status">Không có tài khoản phù hợp bộ lọc.</p>}
+       {/* VAedu only */ academy&&!directoryReady&&!error&&!directoryError&&<p role="status">Đang tải danh sách tài khoản…</p>}
+       {/* VAedu only */ academy&&directoryReady&&!loading&&!error&&!directoryError&&!rows.length&&<p role="status">Không có tài khoản phù hợp bộ lọc.</p>}
+       {directoryReady&&<div className="academic-admin">
+-        <table className="academic-table accounts-table" role={academy?"table":undefined}>
++        <table className="academic-table accounts-table" role={academy||school?"table":undefined}>
+           <thead role={academy?"rowgroup":undefined}>
+-            <tr role={academy?"row":undefined}>
++            {school?<tr><th colSpan={4}><div className="school-staff-summary">
++              <span>Mã tài khoản</span><span>Họ và tên</span><span>Vai trò</span><span>Trạng thái</span>
++            </div></th></tr>:<tr role={academy?"row":undefined}>
+               <th scope="col" role={academy?"columnheader":undefined}>Tài khoản</th>
+               <th scope="col" role={academy?"columnheader":undefined}>Trạng thái</th>
+               <th scope="col" role={academy?"columnheader":undefined}>Quyền quản trị</th>
+               <th scope="col" role={academy?"columnheader":undefined}>Thao tác</th>
+-            </tr>
++            </tr>}
+           </thead>
+           <tbody role={academy?"rowgroup":undefined}>
+             {rows.map((r, i) => {
+@@ -374,8 +397,10 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+               const edited=isDraft(r);
+               const expanded=expandedAccounts.has(r.id)||edited||!!conflicts[r.id];
+               const toggleAccount=()=>setExpandedAccounts(current=>current.has(r.id)?new Set():new Set([r.id]));
+-              return <tr key={r.id || r.key} role={academy?"row":undefined} className={savedAcademyAccount?(expanded?"va-saved-account va-account-open":"va-saved-account"):undefined}>
+-                <td data-label="Tài khoản" colSpan={savedAcademyAccount&&!expanded?4:undefined} role={academy?"cell":undefined}>
++              const Field = school ? "div" : "td";
++              const fields = <>
++                <Field data-label="Tài khoản" colSpan={savedAcademyAccount&&!expanded?4:undefined} role={academy?"cell":undefined}>
++                  {school&&<h3>{r.id?"Tài khoản":"Thêm quản trị viên"}</h3>}
+                   {/* VAedu only */ savedAcademyAccount&&<div className="va-account-mobile-summary">
+                     <div>
+                       <small className="va-account-code" data-user-content>{accountCode}</small>
+@@ -464,8 +489,9 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+                       />}
+                     </>
+                   )}
+-                </td>
+-                <td data-label="Trạng thái" role={academy?"cell":undefined}>
++                </Field>
++                <Field data-label="Trạng thái" role={academy?"cell":undefined}>
++                  {school&&<h3>Trạng thái</h3>}
+                   <select
+                     aria-label="Trạng thái tài khoản"
+                     disabled={busy || loading || readOnly || !allowed("status") || r.role === "admin" && r.permissions === null}
+@@ -482,8 +508,9 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+                     <option value="suspended">Tạm ngưng</option>
+                     <option value="disabled">Vô hiệu hóa</option>
+                   </select>
+-                </td>
+-                <td data-label="Quyền" role={academy?"cell":undefined}>
++                </Field>
++                <Field data-label="Quyền" role={academy?"cell":undefined}>
++                  {school&&<h3>Quyền quản trị</h3>}
+                   {r.role === "admin"
+                     ? r.permissions === null
+                       ? academy ? "Super Admin" : "Quản trị gốc"
+@@ -501,8 +528,8 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+                           </label>
+                         ))
+                     : "Theo vai trò"}
+-                </td>
+-                <td data-label="Thao tác" role={academy?"cell":undefined}>
++                </Field>
++                <Field data-label="Thao tác" role={academy?"cell":undefined}>
+                   <div className="account-actions">
+                   {academy && !demo && allowed("status") && r.id && !readOnly &&
+                     <button type="button" className="secondary" disabled={busy||loading} onClick={()=>{
+@@ -572,6 +599,11 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+                     </button>
+                   )}
+                   {/* VAedu only */ readOnly&&<small>Chỉ xem tài khoản này</small>}
++                  {school&&<button type="button" className="secondary" disabled={busy||loading} onClick={()=>{
++                    const original=originalFor(r);
++                    setRows(current=>original?current.map(item=>item===r?original:item):current.filter(item=>item!==r));
++                    setExpandedAccounts(new Set());
++                  }}>Hủy</button>}
+                   {!readOnly&&<button
+                     disabled={
+                       busy || loading || !!conflicts[r.id] || !!r.id && !canSave || (r.role === "admin" && r.permissions === null)
+@@ -593,12 +625,36 @@ export function Accounts({ demo, school=false, academy=false, granted, currentUs
+                     </div>
+                   </div>}
+                   </div>
+-                </td>
++                </Field>
++              </>;
++              if (school) {
++                const role = academyRoles.find(([id])=>id===r.role)?.[1] || r.role;
++                const status = r.state==="disabled"?"Vô hiệu hóa":r.state==="suspended"?"Tạm ngưng":"Hoạt động";
++                const panelId = "school-staff-edit-" + (r.id || r.key);
++                return <Fragment key={r.id || r.key}>
++                  {r.id&&<tr className="school-staff-summary-row"><td colSpan={4}>
++                    <button type="button" className="school-staff-summary" aria-expanded={expanded}
++                      aria-controls={expanded?panelId:undefined} onClick={toggleAccount} disabled={busy||loading||dirty}>
++                      <span className="school-staff-code" data-user-content>{accountCode}</span>
++                      <strong data-user-content>{r.name}</strong>
++                      <span>{role}</span>
++                      <span className="school-staff-state" data-state={r.state}>{status}</span>
++                    </button>
++                  </td></tr>}
++                  {expanded&&<tr className="school-staff-edit-row" id={panelId}><td colSpan={4}>
++                    <div className="school-staff-editor">{fields}</div>
++                  </td></tr>}
++                </Fragment>;
++              }
++              return <tr key={r.id || r.key} role={academy?"row":undefined} className={savedAcademyAccount?(expanded?"va-saved-account va-account-open":"va-saved-account"):undefined}>
++                {fields}
+               </tr>;
+             })}
+           </tbody>
+         </table>
+       </div>}
++      {school&&!demo&&<div className="school-staff-pagination">{directoryActions}</div>}
++      {school&&<p className="school-staff-note">{schoolAccountNote}</p>}
+     </section>
+   );
+ }
+diff --git a/runtime/apps/web/src/audit-labels.ts b/runtime/apps/web/src/audit-labels.ts
+index cccf164..4eb0d31 100644
+--- a/runtime/apps/web/src/audit-labels.ts
++++ b/runtime/apps/web/src/audit-labels.ts
+@@ -2,7 +2,7 @@ const labels:Record<string,string>={
+  'academy.lesson.youtube':'Thêm bài giảng YouTube',
+  'room.stage.focus':'Thay đổi màn hình chính','room.stage.present':'Quyền trình bày','room.stage.draw':'Quyền viết',
+  'school.appearance.save':'Đổi giao diện cá nhân',
+-'school.settings.website':'Lưu thông tin website','school.settings.language':'Lưu ngôn ngữ','school.settings.smtp':'Lưu cấu hình SMTP','school.notice.save':'Lưu thông báo','school.notice.delete':'Thu hồi thông báo','school.help.reply':'Trả lời trợ giúp','school.mail.retry':'Gửi lại email',
++'school.settings.website':'Lưu thông tin website','school.settings.admin-appearance':'Lưu giao diện quản trị','school.settings.language':'Lưu ngôn ngữ','school.settings.smtp':'Lưu cấu hình SMTP','school.notice.save':'Lưu thông báo','school.notice.delete':'Thu hồi thông báo','school.help.reply':'Trả lời trợ giúp','school.mail.retry':'Gửi lại email',
+  'student.account.save':'Cập nhật hồ sơ học sinh','student.batch':'Tạo / cập nhật học sinh','teacher.batch':'Tạo / cập nhật giáo viên',
+  'courses.batch':'Tạo / cập nhật môn học','assignments.batch':'Phân công giáo viên và trợ giảng',
+  'account.save':'Lưu trạng thái và phân quyền tài khoản','account.delete':'Xóa tài khoản',
+diff --git a/runtime/apps/web/src/main.tsx b/runtime/apps/web/src/main.tsx
+index a5ec414..abafc5e 100644
+--- a/runtime/apps/web/src/main.tsx
++++ b/runtime/apps/web/src/main.tsx
+@@ -13,6 +13,7 @@ import {SchoolNotices} from "./school-notices";
+ import {SchoolHelp} from "./school-help";
+ import {ForgotPassword} from "./forgot-password";
+ import {useSchoolExperience} from "./school-experience";
++import {meetSchoolAdminStyle} from "./school-admin-colors";
+ import "./school-settings.css";
+ import {uiFixturesEnabled,removePreviewParams} from "./ui-fixtures";
+ import {useAcademyFormGuard} from "./form-guard";
+@@ -74,6 +75,7 @@ import "./academy-design.css";
+ import "./academy-admin.css";
+ import "./academy-class-space.css";
+ import "./meet-school-theme.css";
++import "./meet-school-admin.css";
+ import {
+   PreviewRoom,
+   previewRoles,
+@@ -470,6 +472,8 @@ function App() {
+     <div
+       data-school-theme={appearance.theme}
+       data-school-role={user.role}
++      data-school-admin-page={user.role === "admin" ? page : undefined}
++      style={user.role === "admin" ? meetSchoolAdminStyle(brand.admin_colors, page) : undefined}
+       className={"shell school-shell" + (user.role !== "admin" ? " classroom-shell" : "")}
+     >
+       <aside>
+@@ -482,7 +486,7 @@ function App() {
+           {menuOpen ? "Đóng menu ✕" : "Menu ☰"}
+         </button>
+         <a className="school" href="/lop-hoc" aria-label="Trang chủ" onClick={goHome}>
+-          {brand.logo?<img className="school-brand-logo" src={brand.logo} alt="Logo website"/>:<span className="school-icon">{brand.short_name?.[0]||"N"}</span>}
++          {brand.logo?<img className="school-brand-logo" src={brand.logo} alt="Logo website"/>:<span className="school-icon">{user.role === "admin" ? <SchoolNavIcon name="admin"/> : brand.short_name?.[0]||"N"}</span>}
+           <div>
+             <strong>
+               {brand.name || schoolName ||
+@@ -505,11 +509,11 @@ function App() {
+               "▤",
+               user.role === "student" ? "Học tập" : user.role === "teacher" ? "Lớp giảng dạy" : "Lớp học & môn học",
+             ],
++            ...(user.role === "admin" && allowed("academic") ? [["admin", "", "Học vụ"]] : []),
+             ...(allowed("attendance")
+               ? [["attendance", "◷", user.role === "student" ? "Kết quả học tập" : user.role === "teacher" ? "Báo cáo buổi học" : "Điểm danh & video"]]
+               : []),
+-            ...(user.role === "admin" ? [["settings", "⚙", "Tài khoản"]] : []),
+-            ...(user.role === "admin" ? [["admin", "⇧", "Quản trị"]] : []),
++            ...(user.role === "admin" && allowed("accounts") ? [["accounts", "", "Phân quyền"]] : []),
+             ...(user.role === "admin" && ["website","language","email","communications","accounts"].some(allowed) ? [["configuration", "⚙", "Cài đặt"]] : []),
+  ["notices","♧","Thông báo"], ...(user.role === "admin" ? [["help","?","Trợ giúp"]] : []),
+             ...(user.role === "admin" && allowed("audit")
+@@ -530,7 +534,7 @@ function App() {
+                   });
+               }}
+             >
+-              <span><SchoolNavIcon name={key}/></span>
++              <span><SchoolNavIcon name={key === "accounts" ? "settings" : key}/></span>
+               {label}
+             </button>
+           ))}
+@@ -563,9 +567,9 @@ function App() {
+       <main>
+         <header>
+           {<><button className="school-learner-menu secondary" aria-label="Mở menu" aria-expanded={menuOpen} aria-controls="main-navigation" onClick={()=>setMenuOpen(!menuOpen)}>☰</button></>}
+-          <a className="school-mobile-brand" href="/lop-hoc" aria-label="Trang chủ" onClick={goHome} data-user-content title={brand.name||schoolName||'Meet'}>{brand.logo?<img src={brand.logo} alt={brand.name||schoolName||'Meet'}/>:<>meet</>}</a>
++          <a className="school-mobile-brand" href="/lop-hoc" aria-label="Trang chủ" onClick={goHome} data-user-content title={brand.name||schoolName||'Meet'}>{brand.logo?<img src={brand.logo} alt={brand.name||schoolName||'Meet'}/>:user.role==="admin"?<span>{brand.short_name||brand.name||schoolName||"Trường học"}</span>:<>meet</>}</a>
+           <span>
+-            Không gian học tập <b>/</b>{" "}
++            {user.role === "admin" ? "Quản trị trường học" : "Không gian học tập"} <b>/</b>{" "}
+             {page === "overview"
+               ? user.role === "student" ? "Học tập" : user.role === "teacher" ? "Lớp giảng dạy" : "Tổng quan"
+               : page === "courses"
+@@ -573,7 +577,7 @@ function App() {
+                 : page === "meetings"
+                   ? "Buổi học"
+                   : page === "admin"
+-                    ? "Quản trị"
++                    ? "Học vụ"
+                     : page === "attendance"
+                       ? "Điểm danh"
+                       : page === "recordings"
+@@ -607,7 +611,7 @@ function App() {
+           )}
+           <div className="heading">
+             <div>
+-              <span className="eyebrow">HỌC TẬP CÙNG NHAU</span>
++              {user.role !== "admin" && <span className="eyebrow">HỌC TẬP CÙNG NHAU</span>}
+               <h1>
+                 {page === "overview"
+                   ? user.role === "student"
+@@ -618,7 +622,7 @@ function App() {
+                     : page === "meetings"
+                       ? "Buổi học của bạn"
+                       : page === "admin"
+-                        ? "Quản trị trường học"
++                        ? "Học vụ"
+                         : page === "attendance"
+                           ? user.role === "student" ? "Kết quả học tập" : user.role === "teacher" ? "Báo cáo buổi học" : "Điểm danh & thời gian học"
+                           : page === "recordings"
+@@ -627,13 +631,13 @@ function App() {
+                               ? "Nhật ký hoạt động"
+                               : "Tài khoản của bạn"}
+               </h1>
+-              <p>
++              {user.role !== "admin" && <p>
+                 {page === "overview"
+                   ? "Một ngày mới, thêm những điều để khám phá."
+                   : "Quản lý hoạt động học tập trong trường của bạn."}
+-              </p>
++              </p>}
+             </div>
+-            <span className="leaf">✳</span>
++            {user.role !== "admin" && <span className="leaf">✳</span>}
+           </div>
+           {page==="overview"&&!(schoolPathQuery(location.pathname,location.search).get("mon-hoc"))&&<SchoolToday role={user.role} demo={demo} meetings={meetings} onOpen={openRoom} canTeach={allowed("meetings")}/>}
+           {page==="overview"&&user.role==="admin"&&<SchoolThemeOverview courses={courses} meetings={meetings} classes={user.role==="admin"?classes:[]} role={user.role}/>}
+@@ -711,7 +715,8 @@ function App() {
+               )}
+             </>
+           )}
+-          {(page === "accounts" || page === "configuration") && user.role === "admin" && <SchoolSettings user={user} demo={demo} initial={page==="accounts"?"accounts":"website"}/>}
++          {page === "configuration" && user.role === "admin" && <SchoolSettings user={user} demo={demo}/>}
++          {page === "accounts" && user.role === "admin" && allowed("accounts") && <Accounts demo={demo} school/>}
+  {page === "notices" && <SchoolNotices user={user} demo={demo}/>}
+  {page === "help" && <SchoolHelp user={user} demo={demo}/>}
+           {page === "audit" && user.role === "admin" && allowed("audit") && (
+@@ -720,7 +725,12 @@ function App() {
+           <footer className="school-footer">{brand.contact&&<div data-user-content>{brand.contact}</div>}{brand.footer?<span data-user-content>{brand.footer}</span>:<>Meet <span>·</span> Kết nối tri thức, cùng nhau tiến bộ.</>}</footer>
+         </div>
+         <nav className="school-mobile-dock" aria-label="Điều hướng nhanh">
+-          {[["overview","Môn học"],...(allowed("attendance")?[["attendance","Kết quả"]]:[]),["notices","Thông báo"],["settings","Tài khoản"]].map(([key,label])=><button key={key} aria-current={page===key?'page':undefined} className={page===key?'active':''} onClick={()=>{if(schoolNavigate({page:key,room:null}))setMenuOpen(false)}}><SchoolNavIcon name={key}/><span>{label}</span></button>)}
++          {(user.role === "admin" ? [
++            ["overview","Lớp học"],
++            ...(allowed("academic") ? [["admin","Học vụ"]] : []),
++            ...(allowed("attendance") ? [["attendance","Điểm danh"]] : []),
++            ...(allowed("accounts") ? [["accounts","Phân quyền"]] : []),
++          ] : [["overview","Môn học"],...(allowed("attendance")?[["attendance","Kết quả"]]:[]),["notices","Thông báo"],["settings","Tài khoản"]]).map(([key,label])=><button key={key} aria-current={page===key?'page':undefined} className={page===key?'active':''} onClick={()=>{if(schoolNavigate({page:key,room:null}))setMenuOpen(false)}}><SchoolNavIcon name={key==="accounts"?"settings":key}/><span>{label}</span></button>)}
+         </nav>
+       </main>
+     </div>
+diff --git a/runtime/apps/web/src/school-path.ts b/runtime/apps/web/src/school-path.ts
+index f0cc7ee..be3bd0d 100644
+--- a/runtime/apps/web/src/school-path.ts
++++ b/runtime/apps/web/src/school-path.ts
+@@ -1,6 +1,6 @@
+ export const schoolPaths:Record<string,string>={overview:'/lop-hoc',attendance:'/diem-danh',settings:'/tai-khoan',admin:'/quan-ly',configuration:'/cai-dat',accounts:'/phan-quyen',notices:'/thong-bao',help:'/tro-giup',audit:'/nhat-ky'};
+ const academic:Record<string,string>={classes:'lop-hoc',operations:'nam-hoc-lich-day',courses:'mon-hoc',students:'hoc-sinh',teachers:'giao-vien',assignments:'phan-cong'};
+-const settings:Record<string,string>={website:'website',notices:'thong-bao',language:'ngon-ngu',smtp:'email',accounts:'phan-quyen'};
++const settings:Record<string,string>={website:'website','admin-appearance':'giao-dien-quan-tri',notices:'thong-bao',language:'ngon-ngu',smtp:'email',accounts:'phan-quyen'};
+ const subjects:Record<string,string>={schedule:'lich-hoc',stream:'bang-tin',classwork:'bai-tap',lessons:'buoi-hoc',people:'thanh-vien',info:'thong-tin'};
+ export function schoolPathQuery(path:string,search=''){
+  const q=new URLSearchParams(search),parts=path.replace(/\/$/,'').split('/').filter(Boolean);
+diff --git a/runtime/apps/web/src/school-settings.tsx b/runtime/apps/web/src/school-settings.tsx
+index 9db860b..3d4b938 100644
+--- a/runtime/apps/web/src/school-settings.tsx
++++ b/runtime/apps/web/src/school-settings.tsx
+@@ -10,8 +10,9 @@ import english from './school-english.json';
+ import schoolTextKeys from './school-text-catalog.json';
+ import {CompactTextarea} from './compact-textarea';
+ import {vnDateTime} from './date-format';
++import {MeetAdminColorsEditor} from './school-admin-colors';
+ 
+-const tabs=[['website','Thông tin website','website'],['notices','Thông báo lớp học','communications'],['language','Ngôn ngữ','language'],['smtp','Email / SMTP','email'],['accounts','Tài khoản và phân quyền','accounts']];
++const tabs=[['website','Thông tin website','website'],['admin-appearance','Giao diện quản trị','website'],['notices','Thông báo lớp học','communications'],['language','Ngôn ngữ','language'],['smtp','Email / SMTP','email'],['accounts','Tài khoản và phân quyền','accounts']];
+ export function SchoolSettings({user,demo,initial='website'}:{user:any;demo:boolean;initial?:string}){
+  const allowed=tabs.filter(t=>user.permissions==null||user.permissions.includes(t[2]));const [tab,setTab]=useSchoolQuery('cai-dat',initial);
+  const active=allowed.find(t=>t[0]===tab)?.[0]||allowed[0]?.[0];
+@@ -29,6 +30,7 @@ function SchoolPreferenceEditor({section,demo}:{section:string;demo:boolean}){
+  const update=(field:string,v:any)=>setValue({...value,brand:{...value.brand,[field]:v,...(field==='theme'?{role_themes:false}:{})}});
+  const keys=schoolTextKeys.filter(k=>!query||[k,value.vi?.[k],value.en?.[k],(english as any)[k]].some(text=>String(text||'').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
+  return <section className="section school-preferences"><h2>{tabs.find(t=>t[0]===section)?.[1]}</h2>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="banner" role="status">{notice}</p>}<form ref={formRef} onSubmit={e=>{e.preventDefault();void save()}}>
++ {section==='admin-appearance'&&<MeetAdminColorsEditor colors={value.brand.admin_colors} onChange={colors=>update('admin_colors',colors)}/>}
+  {section==='website'&&<><div className="school-form-grid">{[['name','Tên website'],['short_name','Tên viết tắt'],['contact','Thông tin liên hệ'],['footer','Nội dung chân trang']].map(([key,label])=><label key={key}>{label}<input required={key==='name'} maxLength={key==='name'?200:key==='short_name'?60:key==='contact'?1000:2000} value={value.brand[key]||''} onChange={e=>update(key,e.target.value)}/></label>)}</div><div className="school-form-grid">{[['logo','Logo website'],['favicon','Biểu tượng trình duyệt']].map(([key,label])=><label key={key}>{label}{value.brand[key]&&<img className="school-brand-preview" alt={label} src={value.brand[key]}/>}<input aria-label={label} type="file" accept="image/png,image/jpeg" onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>512*1024){setError('Ảnh tối đa 512 KB');return}const reader=new FileReader();reader.onload=()=>update(key,reader.result);reader.readAsDataURL(f)}}/><button type="button" className="secondary" onClick={()=>update(key,'')}>Xóa ảnh</button></label>)}</div></>}
+  {section==='language'&&<><p>Tiếng Việt là mặc định. Ô trống sử dụng bản dịch có sẵn. Chỉnh sửa câu chữ giao diện; nội dung lớp học không tự dịch.</p><label>Tìm câu chữ<input value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label><div className="comparison-scroll school-language-table"><table className="comparison-table"><thead><tr><th>Câu gốc</th><th>Tiếng Việt</th><th>English</th></tr></thead><tbody>{keys.slice(page*30,page*30+30).map(k=><tr key={k}><td data-user-content>{k}</td><td><CompactTextarea label={'Tiếng Việt: '+k} value={value.vi?.[k]||''} placeholder={k} onChange={text=>{const dict={...value.vi};if(text)dict[k]=text;else delete dict[k];setValue({...value,vi:dict})}}/></td><td><CompactTextarea label={'English: '+k} value={value.en?.[k]||''} placeholder={(english as any)[k]||k} onChange={text=>{const dict={...value.en};if(text)dict[k]=text;else delete dict[k];setValue({...value,en:dict})}}/></td></tr>)}</tbody></table></div><div className="school-actions"><button type="button" className="secondary" disabled={!page} onClick={()=>setPage(page-1)}>Trang trước</button><span>{page+1} / {Math.max(1,Math.ceil(keys.length/30))}</span><button type="button" className="secondary" disabled={(page+1)*30>=keys.length} onClick={()=>setPage(page+1)}>Trang sau</button><button type="button" className="secondary" onClick={()=>{if(confirm('Khôi phục toàn bộ câu chữ mặc định?'))setValue({...value,vi:{},en:{}})}}>Khôi phục mặc định</button></div></>}
+  {section==='smtp'&&<><p>{value.settings.mode==='private'?'Đang dùng SMTP riêng của website.':'Đang dùng SMTP chung của Meet Server.'}</p><p>SMTP riêng được ưu tiên. Khi gửi lỗi, thư chờ thử lại; không tự chuyển sang SMTP chung.</p><div className="school-form-grid">{[['address','Máy chủ SMTP:587 hoặc :465'],['from','Email gửi'],['user','Tên đăng nhập SMTP'],['password','Mật khẩu SMTP']].map(([key,label])=><label key={key}>{label}<input type={key==='password'?'password':'text'} autoComplete="off" value={value.settings[key]||''} placeholder={key==='password'&&value.settings.password_set?'Đã lưu — để trống để giữ nguyên':''} onChange={e=>setValue({...value,settings:{...value.settings,[key]:e.target.value}})}/></label>)}</div><div className="school-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{if(confirm('Xóa SMTP riêng và dùng SMTP chung?'))void save('shared')}}>Dùng SMTP chung</button><button type="button" className="secondary" disabled={busy||saved!==JSON.stringify(value)} onClick={()=>void save('test')}>Gửi email thử</button></div><h3>Trạng thái gửi email</h3><div className="comparison-scroll"><table className="comparison-table"><thead><tr><th>Tiêu đề</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{mail.map(m=><tr key={m.id}><td data-user-content>{m.subject}</td><td>{vnDateTime(m.created_at)}</td><td>{m.status} {m.error_code}</td><td>{m.status==='failed'&&<button type="button" className="secondary" onClick={()=>void api('/school/mail',{id:m.id}).then(load).catch(e=>setError(e.message))}>Thử gửi lại</button>}</td></tr>)}</tbody></table></div></>}

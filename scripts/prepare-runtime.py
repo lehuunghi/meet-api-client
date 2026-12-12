@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import re
 import shutil
+import subprocess
 import sys
 
 root = Path(__file__).resolve().parent.parent
@@ -25,6 +26,9 @@ shutil.copyfile(root / "runtime/meet_media.go", api / "meet_media.go")
 shutil.copyfile(root / "runtime/meet_recording_policy.go", api / "meet_recording_policy.go")
 shutil.copyfile(root / "runtime/meet-setup.tsx", api / "../web/src/setup.tsx")
 shutil.copyfile(root / "runtime/meet-school-theme.css", api / "../web/src/meet-school-theme.css")
+shutil.copyfile(root / "runtime/meet_admin_colors.go", api / "meet_admin_colors.go")
+shutil.copyfile(root / "runtime/meet-admin-colors.tsx", api / "../web/src/school-admin-colors.tsx")
+shutil.copyfile(root / "runtime/meet-school-admin.css", api / "../web/src/meet-school-admin.css")
 replace("../web/src/main.tsx", 'import "./academy-class-space.css";\n',
         'import "./academy-class-space.css";\nimport "./meet-school-theme.css";\n')
 replace("../web/src/main.tsx", '''              {!managed && (
@@ -218,6 +222,25 @@ translations.update({
     "Mã ghép đã dùng hoặc website chưa khởi tạo trường học": "The pairing code has been used or the school is not set up yet.",
     "Mã ghép không hợp lệ, đã hết hạn hoặc chưa đồng bộ đến website": "The pairing code is invalid, expired, or has not synced to the website yet.",
     "Máy ghi không nhận lớp mới": "This recorder is not accepting new classes.",
+    "Giao diện quản trị": "Administrator appearance",
+    "Dùng màu chung": "Use default color",
+    "Dùng màu chung cho %s": "Use the default color for %s",
+    "Khôi phục màu mặc định": "Reset default colors",
+    "Màu dùng chung": "Global colors",
+    "Màu nhấn theo mục": "Section accent colors",
+    "Màu nút chính": "Primary button color",
+    "Nền menu": "Sidebar background",
+    "Nền trang": "Page background",
+    "Tiêu đề bảng": "Table header",
+    "Phân quyền": "Permissions",
+    "Mã tài khoản": "Account code",
+    "Thêm quản trị viên": "Add administrator",
+    "Màu giao diện không hợp lệ": "Invalid interface color",
+    "Lưu giao diện quản trị": "Save administrator appearance",
+    "Đã lưu thay đổi.": "Changes saved.",
+    "Đang tải danh sách tài khoản…": "Loading accounts…",
+    "Không có tài khoản phù hợp bộ lọc.": "No accounts match these filters.",
+    "Ghi bằng Máy ghi trực tuyến.": "Recorded by the online recorder.",
 })
 translation_file.write_text(json.dumps(translations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 replace("cloud_recording.go",
@@ -298,3 +321,9 @@ for path in [
         }, ensure_ascii=False, indent=2) + "\n"
     if new != old:
         path.write_text(new, encoding="utf-8")
+
+subprocess.run(
+    ["git", "apply", "--whitespace=error", str(root / "runtime/school-admin.patch")],
+    cwd=api.resolve().parents[2],
+    check=True,
+)

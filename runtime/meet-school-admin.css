@@ -1,0 +1,281 @@
+.school-shell[data-school-admin-page] {
+  --school-sidebar: 244px;
+  --meet-ui-ground: var(--admin-canvas);
+  --meet-ui-line: #dce2da;
+  --meet-ui-ink: #142b22;
+  --meet-ui-muted: #46574d;
+  --school-accent: var(--admin-accent);
+  --school-dock-active: var(--admin-link);
+  --school-dock-selected: var(--admin-soft);
+  --meet-ui-focus: var(--admin-link);
+  --brand-navy: var(--admin-accent);
+  --brand-teal: var(--admin-accent);
+  --brand-blue: var(--admin-accent);
+  --admin-link: color-mix(in srgb, var(--admin-accent), #091610 60%);
+  --admin-soft: color-mix(in srgb, var(--admin-accent) 9%, #fff);
+  --admin-sidebar-active: color-mix(in srgb, var(--admin-sidebar), var(--admin-sidebar-text) 16%);
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
+}
+
+.school-shell[data-school-admin-page] > aside {
+  background: var(--admin-sidebar);
+  color: var(--admin-sidebar-text);
+  border: 0;
+  padding: 24px 14px 18px;
+}
+.school-shell[data-school-admin-page] > aside > .school {
+  display: flex;
+  margin: 0 4px 20px;
+  padding-block: 0 20px;
+  color: inherit;
+  border-block-end: 1px solid var(--admin-sidebar-active);
+}
+.school-shell[data-school-admin-page] > aside > .school strong {
+  color: var(--admin-sidebar-text);
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.school-shell[data-school-admin-page] > aside .school-icon { display: grid; place-items: center; }
+.school-shell[data-school-admin-page] > aside :is(.school-icon, .aside-bottom .avatar, .aside-bottom button) {
+  background: var(--admin-sidebar-active);
+  color: var(--admin-sidebar-text);
+}
+.school-shell[data-school-admin-page] > aside > .aside-bottom {
+  border-color: var(--admin-sidebar-active);
+}
+.school-shell[data-school-admin-page] > aside > .aside-bottom :is(strong,small) { color: inherit; }
+.school-shell[data-school-admin-page] > aside > nav > button {
+  color: var(--admin-sidebar-text);
+  font: inherit;
+  gap: 11px;
+  min-height: 44px;
+}
+.school-shell[data-school-admin-page] > aside > nav > button:is(.active, :hover, :focus-visible) {
+  color: var(--admin-sidebar-text);
+  background: var(--admin-sidebar-active);
+  border-color: transparent;
+}
+.school-shell[data-school-admin-page] > aside :focus-visible { outline-color: var(--admin-sidebar-text); }
+.school-shell[data-school-admin-page] > main > header { color: var(--meet-ui-muted); }
+.school-shell[data-school-admin-page] > main > .content {
+  color: var(--admin-canvas-text);
+  padding-block-start: 24px;
+  max-width: 1440px;
+}
+.school-shell[data-school-admin-page] .heading { margin-block: 0 22px; }
+.school-shell[data-school-admin-page] .heading h1 { color: var(--admin-canvas-text); }
+.school-shell[data-school-admin-page] .content button:not(.secondary, .danger, .plain-action, .school-staff-summary, [aria-pressed="false"]) {
+  background: var(--admin-accent);
+  color: var(--admin-accent-text);
+  border-color: var(--admin-accent);
+}
+.school-shell[data-school-admin-page] .content button.secondary:not(.danger) {
+  background: #fff;
+  color: var(--admin-link);
+  border-color: var(--meet-ui-line);
+}
+.school-shell[data-school-admin-page] .content button.secondary:not(.danger):hover { background: var(--admin-soft); }
+.school-shell[data-school-admin-page] .content .account-actions button.danger {
+  color: #9a332a;
+  border-color: #e9c5bf;
+}
+.school-shell[data-school-admin-page] .content :is(.academic-table,.learning-table,.comparison-table,.school-calendar-table) th {
+  background: var(--admin-table-header);
+  color: var(--admin-table-text);
+}
+.school-shell[data-school-admin-page] .content :is(.academic-table,.learning-table,.comparison-table) tbody tr:hover > td {
+  background: var(--admin-soft);
+}
+.school-shell[data-school-admin-page] .content :is(.section,.school-notice-card,.academic-table) { color: var(--meet-ui-ink); }
+.school-shell[data-school-admin-page] .content :is(button,input,select,textarea) { font-family: inherit; }
+.school-shell[data-school-admin-page] .content :is(button:not(.plain-action), input:not([type=checkbox],[type=radio],[type=file]), select) {
+  min-height: 40px !important;
+}
+.school-shell[data-school-admin-page] .content .school-actions { gap: 10px 12px; margin-block: 14px 0; }
+.school-shell[data-school-admin-page] .content :is(.school-form-grid,.academic-filters,.attendance-filters) { gap: 12px 16px; }
+
+.school-shell[data-school-admin-page="accounts"] .school-staff-directory > h2 { display: none; }
+.school-shell[data-school-admin-page] .school-staff-directory .account-directory {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(145px, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  margin-block: 14px;
+}
+.school-staff-directory .account-directory label { display: grid; gap: 6px; min-width: 0; margin: 0; }
+.school-staff-directory .account-directory :is(input,select) { width: 100%; }
+.school-staff-pagination {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+.school-staff-pagination .account-directory-pagination { display: flex; gap: 8px; }
+.school-staff-note { color: var(--meet-ui-muted); font-size: 12px; margin-block: 14px 0; }
+.school-shell[data-school-admin-page] .school-staff-directory table { width: 100%; margin-block: 14px 0; }
+.school-shell[data-school-admin-page] .school-staff-directory .accounts-table :is(th,td) {
+  padding: 0;
+  border-color: var(--meet-ui-line);
+}
+.school-shell[data-school-admin-page] .school-staff-summary {
+  display: grid;
+  grid-template-columns: minmax(90px, .8fr) minmax(140px, 1.7fr) minmax(92px, .85fr) minmax(100px, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 20px 12px 36px;
+  text-align: start;
+}
+.school-shell[data-school-admin-page] button.school-staff-summary {
+  position: relative;
+  background: transparent;
+  color: var(--meet-ui-ink);
+  border: 0;
+  padding: 12px 20px 12px 36px;
+  white-space: normal;
+}
+.school-shell[data-school-admin-page] button.school-staff-summary:not(:disabled):hover,
+.school-shell[data-school-admin-page] button.school-staff-summary[aria-expanded="true"] { background: var(--admin-soft); }
+.school-shell[data-school-admin-page] button.school-staff-summary::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 16px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-50%) rotate(-45deg);
+}
+.school-shell[data-school-admin-page] button.school-staff-summary[aria-expanded="true"]::before {
+  transform: translateY(-65%) rotate(45deg);
+}
+.school-staff-summary > * { min-width: 0; overflow-wrap: anywhere; }
+.school-staff-code { font-variant-numeric: tabular-nums; font-weight: 650; }
+.school-staff-state {
+  justify-self: start;
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: #e7f1e4;
+  color: #205731;
+  font-size: .85em;
+  line-height: 1.45;
+}
+.school-staff-state[data-state="suspended"] { background: #fff2d8; color: #75420b; }
+.school-staff-state[data-state="disabled"] { background: #fae7e6; color: #8d322e; }
+.school-staff-editor {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: start;
+  gap: 16px 20px;
+  padding: 16px 20px 18px;
+  background: var(--admin-soft);
+}
+.school-staff-editor > div { min-width: 0; }
+.school-staff-editor :is(h3,p) { margin: 0 0 8px; }
+.school-staff-editor input:not([type=checkbox]) { width: 100%; margin-bottom: 8px; }
+.school-staff-editor label:has(input[type=checkbox]) { margin-block: 6px; }
+.school-staff-editor .account-actions { justify-content: flex-end; }
+.school-staff-editor small { display: block; overflow-wrap: anywhere; }
+
+.school-admin-color-group {
+  margin: 0 0 18px;
+  padding: 12px 16px 16px;
+  min-width: 0;
+  border: 1px solid var(--meet-ui-line);
+  border-radius: 4px;
+}
+.school-admin-color-group legend { padding: 0 6px; font-weight: 650; }
+.school-admin-color-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 18px; }
+.school-admin-color-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.school-shell[data-school-admin-page] .school-admin-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.school-shell[data-school-admin-page] .content .school-admin-color input[type="color"] {
+  flex: 0 0 44px;
+  width: 44px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+@media (max-width: 1140px) {
+  .school-shell[data-school-admin-page] { --school-sidebar: 208px; }
+  .school-shell[data-school-admin-page] .school-staff-directory .account-directory {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .school-admin-color-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 700px) {
+  .school-shell[data-school-admin-page] { --school-sidebar: 0px; }
+  .school-shell[data-school-admin-page] > aside { width: 0; padding: 0; }
+  .school-shell[data-school-admin-page] > aside > .school { display: none; }
+  .school-shell[data-school-admin-page] > aside > nav.mobile-open {
+    top: 56px;
+    padding: 10px;
+    background: var(--admin-sidebar);
+    border-radius: 0 0 4px 0 !important;
+  }
+  .school-shell[data-school-admin-page] > main > header { min-height: 56px; }
+  .school-shell[data-school-admin-page] > main > header > .school-mobile-brand {
+    color: var(--admin-link);
+    font-size: 14px;
+    width: min(42vw, 220px);
+    max-width: none;
+  }
+  .school-shell[data-school-admin-page] .school-mobile-brand > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .school-shell[data-school-admin-page] > main > .content {
+    padding: 18px 14px calc(76px + env(safe-area-inset-bottom));
+  }
+  .school-shell[data-school-admin-page] .school-settings-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .school-shell[data-school-admin-page] .school-settings-tabs > button { white-space: normal; }
+  .school-shell[data-school-admin-page] .school-staff-directory .academic-admin { overflow: visible; }
+  .school-shell[data-school-admin-page] .school-staff-directory table,
+  .school-shell[data-school-admin-page] .school-staff-directory tbody { display: block; min-width: 0; }
+  .school-shell[data-school-admin-page] .school-staff-directory thead { display: none; }
+  .school-shell[data-school-admin-page] .school-staff-directory tbody > tr {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--meet-ui-line);
+    border-radius: 0 !important;
+  }
+  .school-shell[data-school-admin-page] .school-staff-directory .accounts-table td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    border: 0;
+  }
+  .school-shell[data-school-admin-page] .school-staff-directory td::before { display: none; }
+  .school-shell[data-school-admin-page] button.school-staff-summary {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 4px 8px;
+    padding: 10px 8px 10px 22px;
+  }
+  .school-shell[data-school-admin-page] button.school-staff-summary::before { inset-inline-start: 8px; }
+  .school-staff-summary .school-staff-code { grid-column: 1; grid-row: 2; color: var(--meet-ui-muted); font-size: .8em; }
+  .school-staff-summary strong { grid-column: 1; grid-row: 1; }
+  .school-staff-summary > span:nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; font-size: .8em; }
+  .school-staff-summary .school-staff-state { grid-column: 2; grid-row: 2; justify-self: end; }
+  .school-staff-editor { grid-template-columns: minmax(0,1fr); padding: 12px; }
+  .school-staff-editor .account-actions { justify-content: flex-start; }
+  .school-shell[data-school-admin-page] .account-directory select { font-size: 14px; }
+  .school-shell[data-school-admin-page] .school-staff-directory .school-staff-add,
+  .school-staff-directory .account-directory > label:first-child { grid-column: 1 / -1; }
+}
