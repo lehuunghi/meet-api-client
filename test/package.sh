@@ -24,6 +24,27 @@ grep -Fx "releases='$updates/v0.1.0'" "$work/install.sh"
 if grep -Eq '^@(SYNC_PY|BACKUP_PY|BACKUP_UNITS|UPGRADE_PY|RESTORE_PY|ATTACH_AAPANEL_SH)@$' "$work/install.sh"; then
   exit 1
 fi
+(
+  tmp="$work"
+  domain=school.example.org
+  printf 'expected proof\n' >"$tmp/proof"
+  printf '0\n' >"$tmp/requests"
+  eval "$(sed -n '/^verify_enrollment_route()/,/^}$/p' "$work/install.sh")"
+  curl() {
+    local count
+    count=$(<"$tmp/requests")
+    printf '%d\n' "$((count + 1))" >"$tmp/requests"
+    case $count in
+      0) printf '404' ;;
+      1) printf 'old website\n' >"$tmp/proof-served"; printf '200' ;;
+      *) cp "$tmp/proof" "$tmp/proof-served"; printf '200' ;;
+    esac
+  }
+  sleep() { :; }
+  die() { printf '%s\n' "$*" >&2; exit 1; }
+  verify_enrollment_route
+  test "$(<"$tmp/requests")" = 3
+)
 openssl dgst -sha256 -verify "$work/key.pub" -signature "$work/$bundle.sig" "$work/$bundle"
 printf 'tampered\n' >>"$work/$bundle"
 if openssl dgst -sha256 -verify "$work/key.pub" -signature "$work/$bundle.sig" "$work/$bundle" 2>/dev/null; then

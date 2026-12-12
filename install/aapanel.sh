@@ -404,6 +404,12 @@ NGINX
   fi
 }
 
+# The proof is public, while its preimage remains on this VPS. Publish the file
+# before reloading Nginx so the new workers can serve it immediately.
+sha256sum < <(tr -d '\n' <"$base/central-token") | cut -d' ' -f1 >"$tmp/proof"
+proof_file="$docroot/.well-known/meet-api-enrollment"
+install -m 0644 "$tmp/proof" "$proof_file"
+
 if [[ $mode == aapanel ]]; then
   attach_aapanel
 else
@@ -422,15 +428,24 @@ HOOK
   chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/meet-site-reload
 fi
 
-# The proof is public, while its preimage remains on this VPS.
-sha256sum < <(tr -d '\n' <"$base/central-token") | cut -d' ' -f1 >"$tmp/proof"
-proof_file="$docroot/.well-known/meet-api-enrollment"
-install -m 0644 "$tmp/proof" "$proof_file"
-if [[ $mode == aapanel ]]; then
-  curl --noproxy '*' --fail --silent --show-error --max-time 12 \
-    --resolve "$domain:443:127.0.0.1" "https://$domain/.well-known/meet-api-enrollment" -o "$tmp/proof-served"
-  cmp -s "$tmp/proof" "$tmp/proof-served" || die 'Nginx không phục vụ đúng mã xác minh tên miền.'
-fi
+verify_enrollment_route() {
+  local status=000 deadline=$((SECONDS + 20))
+  while (( SECONDS < deadline )); do
+    if status=$(curl --noproxy '*' --proto '=https' --silent --max-time 3 \
+        --resolve "$domain:443:127.0.0.1" --output "$tmp/proof-served" --write-out '%{http_code}' \
+        "https://$domain/.well-known/meet-api-enrollment") &&
+       [[ $status == 200 ]] && cmp -s "$tmp/proof" "$tmp/proof-served"; then
+      return
+    fi
+    sleep 1
+  done
+  if [[ $status == 200 ]]; then
+    die "Bước xác minh $domain: Nginx trả HTTP 200 nhưng nội dung mã xác minh chưa đúng."
+  fi
+  die "Bước xác minh $domain: đường dẫn /.well-known/meet-api-enrollment chưa sẵn sàng qua HTTPS (HTTP ${status:-000}). Kiểm tra SSL và nhật ký Nginx của website."
+}
+printf '%s\n' 'Đang đợi Nginx phục vụ mã xác minh tên miền…'
+verify_enrollment_route
 python3 - "$api" "$domain" "$base" <<'PY'
 import json, pathlib, re, sys, urllib.request
 from urllib.error import HTTPError
