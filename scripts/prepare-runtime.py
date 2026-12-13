@@ -200,6 +200,9 @@ for route in (
 translation_file = api / "../web/src/school-english.json"
 translations = json.loads(translation_file.read_text(encoding="utf-8"))
 translations.update({
+    "Chưa kết nối được với máy chủ. Vui lòng thử lại.": "Could not connect to the server. Try again.",
+    "Đang chờ kết nối để mở lớp Live.": "Waiting for a connection to open the live class.",
+    "Đang kết nối lại để cập nhật phòng học.": "Reconnecting to update the classroom.",
     "Khởi tạo đã kết thúc": "Setup is complete.",
     "Chưa xác minh được mã website với Meet API": "Meet API could not verify the website code.",
     "Khởi tạo website": "Set up the website",
@@ -323,7 +326,8 @@ for path in [
         path.write_text(new, encoding="utf-8")
 
 subprocess.run(
-    ["git", "apply", "--whitespace=error", str(root / "runtime/school-admin.patch")],
+    ["git", "apply", "--whitespace=error", str(root / "runtime/school-admin.patch"),
+     str(root / "runtime/school-network.patch")],
     cwd=api.resolve().parents[2],
     check=True,
 )
