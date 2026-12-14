@@ -326,8 +326,7 @@ for path in [
         path.write_text(new, encoding="utf-8")
 
 subprocess.run(
-    ["git", "apply", "--whitespace=error", str(root / "runtime/school-admin.patch"),
-     str(root / "runtime/school-network.patch")],
+    ["git", "apply", "--whitespace=error", str(root / "runtime/school-admin.patch")],
     cwd=api.resolve().parents[2],
     check=True,
 )

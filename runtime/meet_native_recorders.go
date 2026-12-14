@@ -221,6 +221,9 @@ func meetDefaultRecordingMode() string {
 	if os.Getenv("MEET_CENTRAL_URL") != "" {
 		config, err := centralConfig()
 		if err == nil {
+			if config.Recording.Allowed != nil && !*config.Recording.Allowed {
+				return "none"
+			}
 			switch config.Recording.Mode {
 			case "cluster", "browser", "none":
 				return config.Recording.Mode

@@ -44,6 +44,7 @@ type centralSiteConfig struct {
 	} `json:"sfus"`
 	Recording struct {
 		Mode          string `json:"mode"`
+		Allowed       *bool  `json:"allowed"`
 		RetentionDays int    `json:"retentionDays"`
 		Storage       *struct {
 			Account string `json:"account"`
@@ -111,6 +112,9 @@ func loadSettings() (systemSettings, error) {
 			MonthlyLimitGB: provider.MonthlyLimitGB, MaxRooms: provider.MaxRooms})
 	}
 	settings.RecordingMode = config.Recording.Mode
+	if config.Recording.Allowed != nil && !*config.Recording.Allowed {
+		settings.RecordingMode = "none"
+	}
 	settings.Retention = config.Recording.RetentionDays
 	settings.R2 = r2Settings{}
 	if storage := config.Recording.Storage; storage != nil {
